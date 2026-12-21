@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture()
+def client(tmp_path: Path):
+    db_file = tmp_path / "test_tracker.db"
+    os.environ["TRACKER_DB_PATH"] = str(db_file)
+
+    # Reload database module path before app lifespan
+    from app import database
+
+    database.DB_PATH = db_file
+
+    from app.main import app
+
+    with TestClient(app) as c:
+        yield c
+
+
+def test_seeded_products_and_deals(client: TestClient):
+    res = client.get("/api/products")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["count"] >= 12
+    categories = {p["category"] for p in data["products"]}
+    assert categories == {"GPU", "RAM"}
+
+    deals_res = client.get("/api/deals?limit=4")
+    assert deals_res.status_code == 200
+    deals = deals_res.json()["deals"]
+    assert len(deals) == 4
+    assert deals[0]["deal_score"] >= deals[-1]["deal_score"]
+
+
+def test_filter_and_sort(client: TestClient):
+    gpu_res = client.get("/api/products?category=GPU&sort=price_asc")
+    assert gpu_res.status_code == 200
+    gpus = gpu_res.json()["products"]
+    assert all(p["category"] == "GPU" for p in gpus)
+    prices = [p["best_price"] for p in gpus]
+    assert prices == sorted(prices)
+
+    ram_res = client.get("/api/products?category=RAM&search=DDR5-6000")
+    assert ram_res.status_code == 200
+    rams = ram_res.json()["products"]
+    assert len(rams) >= 2
+    assert all("DDR5-6000" in p["specs"] or "DDR5-6000" in p["name"] for p in rams)
+
+
+def test_product_detail_and_30d_history(client: TestClient):
+    products = client.get("/api/products").json()["products"]
+    pid = products[0]["id"]
+
+    detail = client.get(f"/api/products/{pid}?days=30")
+    assert detail.status_code == 200
+    body = detail.json()
+    assert body["product"]["id"] == pid
+    assert len(body["history"]["dates"]) == 30
+    assert len(body["history"]["datasets"]) == 4
+
+
+def test_create_update_and_delete_product(client: TestClient):
+    payload = {
+        "name": "PNY GeForce RTX 4070 Ti SUPER",
+        "brand": "PNY",
+        "category": "GPU",
+        "specs": "16GB GDDR6X • Triple Fan",
+        "capacity_gb": 16,
+        "msrp": 799.99,
+        "listings": [
+            {
+                "retailer": "Amazon",
+                "url": "https://www.amazon.com/s?k=RTX+4070+Ti+Super",
+                "price": 729.99,
+            }
+        ],
+    }
+    create_res = client.post("/api/products", json=payload)
+    assert create_res.status_code == 201
+    created = create_res.json()["product"]
+    pid = created["id"]
+    assert created["best_price"] == 729.99
+    assert created["best_retailer"] == "Amazon"
+
+    # Manual price drop -> should become All-Time Low
+    upd_res = client.post(
+        f"/api/products/{pid}/price",
+        json={"retailer": "Amazon", "price": 699.99, "in_stock": True},
+    )
+    assert upd_res.status_code == 200
+    updated = upd_res.json()["product"]
+    assert updated["best_price"] == 699.99
+    assert updated["is_all_time_low"] is True
+
+    del_res = client.delete(f"/api/products/{pid}")
+    assert del_res.status_code == 200
+    assert del_res.json()["deleted"] is True
+
+    missing_res = client.get(f"/api/products/{pid}")
+    assert missing_res.status_code == 404
+
+
+def test_status_endpoint(client: TestClient):
+    res = client.get("/api/status")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["products"] >= 12
+    assert data["listings"] >= 48

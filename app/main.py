@@ -1,0 +1,260 @@
+from __future__ import annotations
+
+import asyncio
+from contextlib import asynccontextmanager
+from datetime import date
+from pathlib import Path
+from typing import Literal, Optional
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from app.database import get_conn, init_db
+from app.deals import compute_product_summary, get_product_history
+from app.fetcher import run_daily_price_check
+
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+
+async def _daily_scheduler_loop() -> None:
+    """Background loop that runs a price check once every 24 hours."""
+    while True:
+        await asyncio.sleep(24 * 60 * 60)
+        try:
+            await run_daily_price_check()
+        except Exception:
+            pass
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    task = asyncio.create_task(_daily_scheduler_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
+app = FastAPI(
+    title="SiliconPulse — Daily RAM & GPU Price Tracker",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+class RetailerInput(BaseModel):
+    retailer: Literal["Amazon", "Newegg", "Best Buy", "B&H"]
+    url: str
+    price: float = Field(..., gt=0)
+
+
+class ProductCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=160)
+    brand: str = Field(..., min_length=1, max_length=60)
+    category: Literal["GPU", "RAM"]
+    specs: str = Field(..., min_length=2, max_length=200)
+    capacity_gb: float = Field(..., gt=0)
+    msrp: float = Field(..., gt=0)
+    listings: list[RetailerInput] = Field(..., min_length=1)
+
+
+class ManualPriceUpdate(BaseModel):
+    retailer: Literal["Amazon", "Newegg", "Best Buy", "B&H"]
+    price: float = Field(..., gt=0)
+    in_stock: bool = True
+
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok"}
+
+
+@app.get("/")
+async def serve_index():
+    index_path = STATIC_DIR / "index.html"
+    if not index_path.exists():
+        return {"message": "SiliconPulse API is running. Frontend not found."}
+    return FileResponse(index_path)
+
+
+@app.get("/api/products")
+def list_products(
+    category: Optional[Literal["GPU", "RAM"]] = None,
+    search: Optional[str] = None,
+    deals_only: bool = False,
+    sort: Literal["deal_score", "price_asc", "price_desc", "value"] = "deal_score",
+):
+    with get_conn() as conn:
+        query = "SELECT * FROM products WHERE 1=1"
+        params: list = []
+        if category:
+            query += " AND category = ?"
+            params.append(category)
+        if search:
+            query += " AND (LOWER(name) LIKE ? OR LOWER(brand) LIKE ? OR LOWER(specs) LIKE ?)"
+            term = f"%{search.lower()}%"
+            params.extend([term, term, term])
+
+        rows = conn.execute(query, params).fetchall()
+        items = [compute_product_summary(conn, row) for row in rows]
+
+    if deals_only:
+        items = [i for i in items if i["deal_badge"] != "Fair Price"]
+
+    if sort == "deal_score":
+        items.sort(key=lambda x: (x["deal_score"], x["pct_below_avg"]), reverse=True)
+    elif sort == "price_asc":
+        items.sort(key=lambda x: x["best_price"] or 1e9)
+    elif sort == "price_desc":
+        items.sort(key=lambda x: x["best_price"] or 0, reverse=True)
+    elif sort == "value":
+        items.sort(key=lambda x: x["price_per_gb"] or 1e9)
+
+    return {"products": items, "count": len(items)}
+
+
+@app.get("/api/deals")
+def get_top_deals(limit: int = Query(6, ge=1, le=20)):
+    with get_conn() as conn:
+        rows = conn.execute("SELECT * FROM products").fetchall()
+        items = [compute_product_summary(conn, row) for row in rows]
+
+    items.sort(key=lambda x: (x["deal_score"], x["pct_below_avg"]), reverse=True)
+    return {"deals": items[:limit]}
+
+
+@app.get("/api/products/{product_id}")
+def get_product_detail(product_id: int, days: int = Query(30, ge=7, le=365)):
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Product not found")
+        summary = compute_product_summary(conn, row)
+        history = get_product_history(conn, product_id, days=days)
+    return {"product": summary, "history": history}
+
+
+@app.post("/api/products", status_code=201)
+def create_product(payload: ProductCreate):
+    today_str = date.today().isoformat()
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO products (name, brand, category, specs, capacity_gb, msrp)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                payload.name.strip(),
+                payload.brand.strip(),
+                payload.category,
+                payload.specs.strip(),
+                payload.capacity_gb,
+                payload.msrp,
+            ),
+        )
+        product_id = cur.lastrowid
+
+        for listing in payload.listings:
+            l_cur = conn.execute(
+                """
+                INSERT INTO retailer_listings (product_id, retailer, url, in_stock, last_status, last_checked)
+                VALUES (?, ?, ?, 1, 'manual', datetime('now'))
+                """,
+                (product_id, listing.retailer, listing.url.strip()),
+            )
+            conn.execute(
+                """
+                INSERT INTO price_history (listing_id, price, recorded_date, source)
+                VALUES (?, ?, ?, 'manual')
+                """,
+                (l_cur.lastrowid, round(listing.price, 2), today_str),
+            )
+
+        row = conn.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
+        summary = compute_product_summary(conn, row)
+
+    return {"product": summary}
+
+
+@app.delete("/api/products/{product_id}")
+def delete_product(product_id: int):
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM products WHERE id = ?", (product_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Product not found")
+    return {"deleted": True, "product_id": product_id}
+
+
+@app.post("/api/products/{product_id}/price")
+def update_manual_price(product_id: int, payload: ManualPriceUpdate):
+    today_str = date.today().isoformat()
+    with get_conn() as conn:
+        listing = conn.execute(
+            """
+            SELECT id FROM retailer_listings
+            WHERE product_id = ? AND retailer = ?
+            """,
+            (product_id, payload.retailer),
+        ).fetchone()
+
+        if not listing:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No {payload.retailer} listing found for product {product_id}",
+            )
+
+        conn.execute(
+            """
+            UPDATE retailer_listings
+            SET in_stock = ?, last_status = 'manual', last_checked = datetime('now')
+            WHERE id = ?
+            """,
+            (1 if payload.in_stock else 0, listing["id"]),
+        )
+        conn.execute(
+            """
+            INSERT INTO price_history (listing_id, price, recorded_date, source)
+            VALUES (?, ?, ?, 'manual')
+            ON CONFLICT(listing_id, recorded_date)
+            DO UPDATE SET price = excluded.price, source = 'manual'
+            """,
+            (listing["id"], round(payload.price, 2), today_str),
+        )
+        row = conn.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
+        summary = compute_product_summary(conn, row)
+
+    return {"product": summary}
+
+
+@app.post("/api/refresh")
+async def trigger_refresh(product_id: Optional[int] = None):
+    result = await run_daily_price_check(product_id=product_id)
+    return result
+
+
+@app.get("/api/status")
+def get_status():
+    with get_conn() as conn:
+        product_count = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]
+        gpu_count = conn.execute("SELECT COUNT(*) FROM products WHERE category = 'GPU'").fetchone()[0]
+        ram_count = conn.execute("SELECT COUNT(*) FROM products WHERE category = 'RAM'").fetchone()[0]
+        listing_count = conn.execute("SELECT COUNT(*) FROM retailer_listings").fetchone()[0]
+        logs = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM fetch_logs ORDER BY id DESC LIMIT 5"
+            ).fetchall()
+        ]
+    return {
+        "products": product_count,
+        "gpus": gpu_count,
+        "ram_kits": ram_count,
+        "listings": listing_count,
+        "recent_logs": logs,
+    }

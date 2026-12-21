@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: siliconpulse-tracker
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: TRACKER_DB_PATH
+        value: /data/tracker.db
+    disk:
+      name: tracker-data
+      mountPath: /data
+      sizeGB: 1

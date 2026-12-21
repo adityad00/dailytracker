@@ -1,0 +1,324 @@
+from __future__ import annotations
+
+import os
+import random
+import sqlite3
+from contextlib import contextmanager
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Iterator
+
+DB_PATH = Path(os.environ.get("TRACKER_DB_PATH", "tracker.db"))
+
+
+@contextmanager
+def get_conn() -> Iterator[sqlite3.Connection]:
+    """Yield a SQLite connection with row_factory set to sqlite3.Row."""
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON;")
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def init_db() -> None:
+    """Create tables if they do not exist and seed initial US hardware catalog."""
+    with get_conn() as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS products (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                brand TEXT NOT NULL,
+                category TEXT NOT NULL CHECK (category IN ('GPU', 'RAM')),
+                specs TEXT NOT NULL,
+                capacity_gb REAL NOT NULL,
+                msrp REAL NOT NULL,
+                image_url TEXT DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS retailer_listings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+                retailer TEXT NOT NULL CHECK (retailer IN ('Amazon', 'Newegg', 'Best Buy', 'B&H')),
+                url TEXT NOT NULL,
+                in_stock INTEGER NOT NULL DEFAULT 1,
+                last_status TEXT NOT NULL DEFAULT 'seeded',
+                last_checked TEXT,
+                UNIQUE(product_id, retailer)
+            );
+
+            CREATE TABLE IF NOT EXISTS price_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                listing_id INTEGER NOT NULL REFERENCES retailer_listings(id) ON DELETE CASCADE,
+                price REAL NOT NULL,
+                recorded_date TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT 'seeded',
+                UNIQUE(listing_id, recorded_date)
+            );
+
+            CREATE TABLE IF NOT EXISTS fetch_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                started_at TEXT NOT NULL DEFAULT (datetime('now')),
+                finished_at TEXT,
+                total_listings INTEGER NOT NULL DEFAULT 0,
+                live_updated INTEGER NOT NULL DEFAULT 0,
+                fallback_used INTEGER NOT NULL DEFAULT 0,
+                notes TEXT DEFAULT ''
+            );
+            """
+        )
+
+        count = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]
+        if count == 0:
+            _seed_initial_data(conn)
+
+
+def _seed_initial_data(conn: sqlite3.Connection) -> None:
+    """Populate popular US GPUs and RAM kits with 30 days of realistic daily prices."""
+    catalog = [
+        # GPUs
+        {
+            "name": "NVIDIA GeForce RTX 4090 Founders Edition",
+            "brand": "NVIDIA",
+            "category": "GPU",
+            "specs": "24GB GDDR6X • 450W • PCIe 4.0",
+            "capacity_gb": 24.0,
+            "msrp": 1599.99,
+            "base_prices": {"Amazon": 1749.99, "Newegg": 1729.99, "Best Buy": 1599.99, "B&H": 1699.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=RTX+4090",
+                "Newegg": "https://www.newegg.com/p/pl?d=RTX+4090",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=RTX+4090",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=RTX+4090",
+            },
+        },
+        {
+            "name": "ASUS TUF Gaming GeForce RTX 4080 SUPER OC",
+            "brand": "ASUS",
+            "category": "GPU",
+            "specs": "16GB GDDR6X • 320W • Triple Fan",
+            "capacity_gb": 16.0,
+            "msrp": 1099.99,
+            "base_prices": {"Amazon": 999.99, "Newegg": 1019.99, "Best Buy": 1049.99, "B&H": 1029.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=RTX+4080+Super",
+                "Newegg": "https://www.newegg.com/p/pl?d=RTX+4080+Super",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=RTX+4080+Super",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=RTX+4080+Super",
+            },
+        },
+        {
+            "name": "MSI Gaming GeForce RTX 4070 SUPER Ventus 2X",
+            "brand": "MSI",
+            "category": "GPU",
+            "specs": "12GB GDDR6X • 220W • Dual Fan",
+            "capacity_gb": 12.0,
+            "msrp": 599.99,
+            "base_prices": {"Amazon": 549.99, "Newegg": 559.99, "Best Buy": 579.99, "B&H": 569.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=RTX+4070+Super",
+                "Newegg": "https://www.newegg.com/p/pl?d=RTX+4070+Super",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=RTX+4070+Super",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=RTX+4070+Super",
+            },
+        },
+        {
+            "name": "Gigabyte GeForce RTX 4060 Windforce OC",
+            "brand": "Gigabyte",
+            "category": "GPU",
+            "specs": "8GB GDDR6 • 115W • Dual Fan",
+            "capacity_gb": 8.0,
+            "msrp": 299.99,
+            "base_prices": {"Amazon": 279.99, "Newegg": 284.99, "Best Buy": 299.99, "B&H": 289.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=RTX+4060",
+                "Newegg": "https://www.newegg.com/p/pl?d=RTX+4060",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=RTX+4060",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=RTX+4060",
+            },
+        },
+        {
+            "name": "Sapphire PULSE AMD Radeon RX 7900 XTX",
+            "brand": "Sapphire",
+            "category": "GPU",
+            "specs": "24GB GDDR6 • 355W • Triple Fan",
+            "capacity_gb": 24.0,
+            "msrp": 999.99,
+            "base_prices": {"Amazon": 869.99, "Newegg": 879.99, "Best Buy": 919.99, "B&H": 899.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=RX+7900+XTX",
+                "Newegg": "https://www.newegg.com/p/pl?d=RX+7900+XTX",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=RX+7900+XTX",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=RX+7900+XTX",
+            },
+        },
+        {
+            "name": "XFX Speedster QICK 319 Radeon RX 7800 XT",
+            "brand": "XFX",
+            "category": "GPU",
+            "specs": "16GB GDDR6 • 263W • Triple Fan",
+            "capacity_gb": 16.0,
+            "msrp": 499.99,
+            "base_prices": {"Amazon": 449.99, "Newegg": 459.99, "Best Buy": 479.99, "B&H": 469.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=RX+7800+XT",
+                "Newegg": "https://www.newegg.com/p/pl?d=RX+7800+XT",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=RX+7800+XT",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=RX+7800+XT",
+            },
+        },
+        {
+            "name": "ASRock Intel Arc B580 Challenger OC",
+            "brand": "ASRock",
+            "category": "GPU",
+            "specs": "12GB GDDR6 • 190W • Dual Fan",
+            "capacity_gb": 12.0,
+            "msrp": 249.99,
+            "base_prices": {"Amazon": 249.99, "Newegg": 249.99, "Best Buy": 259.99, "B&H": 249.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=Intel+Arc+B580",
+                "Newegg": "https://www.newegg.com/p/pl?d=Intel+Arc+B580",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=Intel+Arc+B580",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=Intel+Arc+B580",
+            },
+        },
+        # RAM Kits
+        {
+            "name": "Corsair Vengeance 32GB (2x16GB) DDR5-6000 CL30",
+            "brand": "Corsair",
+            "category": "RAM",
+            "specs": "32GB (2x16GB) • DDR5-6000 • CL30 • XMP/EXPO",
+            "capacity_gb": 32.0,
+            "msrp": 124.99,
+            "base_prices": {"Amazon": 94.99, "Newegg": 97.99, "Best Buy": 109.99, "B&H": 99.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=Corsair+Vengeance+32GB+DDR5+6000",
+                "Newegg": "https://www.newegg.com/p/pl?d=Corsair+Vengeance+32GB+DDR5+6000",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=Corsair+Vengeance+32GB+DDR5",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=Corsair+Vengeance+32GB+DDR5",
+            },
+        },
+        {
+            "name": "G.Skill Trident Z5 Neo RGB 32GB (2x16GB) DDR5-6000 CL30",
+            "brand": "G.Skill",
+            "category": "RAM",
+            "specs": "32GB (2x16GB) • DDR5-6000 • CL30 • AMD EXPO",
+            "capacity_gb": 32.0,
+            "msrp": 134.99,
+            "base_prices": {"Amazon": 104.99, "Newegg": 99.99, "Best Buy": 119.99, "B&H": 109.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=G.Skill+Trident+Z5+Neo+32GB+DDR5+6000",
+                "Newegg": "https://www.newegg.com/p/pl?d=G.Skill+Trident+Z5+Neo+32GB",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=G.Skill+32GB+DDR5",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=G.Skill+Trident+Z5+32GB",
+            },
+        },
+        {
+            "name": "Crucial Pro 64GB (2x32GB) DDR5-5600 CL46",
+            "brand": "Crucial",
+            "category": "RAM",
+            "specs": "64GB (2x32GB) • DDR5-5600 • CL46 • Low Profile",
+            "capacity_gb": 64.0,
+            "msrp": 199.99,
+            "base_prices": {"Amazon": 159.99, "Newegg": 164.99, "Best Buy": 179.99, "B&H": 162.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=Crucial+Pro+64GB+DDR5+5600",
+                "Newegg": "https://www.newegg.com/p/pl?d=Crucial+Pro+64GB+DDR5",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=Crucial+64GB+DDR5",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=Crucial+Pro+64GB+DDR5",
+            },
+        },
+        {
+            "name": "TEAMGROUP T-Force Delta RGB 32GB (2x16GB) DDR5-6000 CL30",
+            "brand": "TEAMGROUP",
+            "category": "RAM",
+            "specs": "32GB (2x16GB) • DDR5-6000 • CL30 • RGB",
+            "capacity_gb": 32.0,
+            "msrp": 119.99,
+            "base_prices": {"Amazon": 89.99, "Newegg": 92.99, "Best Buy": 104.99, "B&H": 94.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=TEAMGROUP+T-Force+Delta+32GB+DDR5+6000",
+                "Newegg": "https://www.newegg.com/p/pl?d=TEAMGROUP+T-Force+Delta+32GB+DDR5",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=TEAMGROUP+32GB+DDR5",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=TEAMGROUP+32GB+DDR5",
+            },
+        },
+        {
+            "name": "Corsair Vengeance LPX 32GB (2x16GB) DDR4-3200 CL16",
+            "brand": "Corsair",
+            "category": "RAM",
+            "specs": "32GB (2x16GB) • DDR4-3200 • CL16 • Low Profile",
+            "capacity_gb": 32.0,
+            "msrp": 79.99,
+            "base_prices": {"Amazon": 51.99, "Newegg": 54.99, "Best Buy": 59.99, "B&H": 53.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=Corsair+Vengeance+LPX+32GB+DDR4+3200",
+                "Newegg": "https://www.newegg.com/p/pl?d=Corsair+Vengeance+LPX+32GB+DDR4",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=Corsair+LPX+32GB+DDR4",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=Corsair+Vengeance+LPX+32GB+DDR4",
+            },
+        },
+    ]
+
+    rng = random.Random(42)
+    today = date.today()
+
+    for item in catalog:
+        cur = conn.execute(
+            """
+            INSERT INTO products (name, brand, category, specs, capacity_gb, msrp)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                item["name"],
+                item["brand"],
+                item["category"],
+                item["specs"],
+                item["capacity_gb"],
+                item["msrp"],
+            ),
+        )
+        product_id = cur.lastrowid
+
+        for retailer, base_price in item["base_prices"].items():
+            l_cur = conn.execute(
+                """
+                INSERT INTO retailer_listings (product_id, retailer, url, in_stock, last_status, last_checked)
+                VALUES (?, ?, ?, 1, 'seeded', datetime('now'))
+                """,
+                (product_id, retailer, item["urls"][retailer]),
+            )
+            listing_id = l_cur.lastrowid
+
+            # Generate 30 days of realistic daily fluctuations, ending on a slight deal for some items
+            rows = []
+            for days_ago in range(29, -1, -1):
+                day_str = (today - timedelta(days=days_ago)).isoformat()
+                if days_ago == 0:
+                    # Today's price: keep close to base_price (with occasional sharp drop on Amazon/Newegg)
+                    factor = 1.0
+                else:
+                    # Historical prices tend to be slightly higher or fluctuate +-6%
+                    drift = rng.uniform(-0.03, 0.08)
+                    factor = 1.0 + drift
+
+                raw_price = base_price * factor
+                # Round to .99 for realistic US retail pricing
+                cents_price = round(round(raw_price) - 0.01, 2)
+                if cents_price < 19.99:
+                    cents_price = round(raw_price, 2)
+                rows.append((listing_id, cents_price, day_str, "seeded"))
+
+            conn.executemany(
+                """
+                INSERT INTO price_history (listing_id, price, recorded_date, source)
+                VALUES (?, ?, ?, ?)
+                """,
+                rows,
+            )

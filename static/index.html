@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SiliconPulse — Daily GPU & RAM Price Tracker</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="brand-icon">⚡</span>
+        <div>
+          <h1>SiliconPulse</h1>
+          <p class="subtitle">Daily US GPU &amp; RAM Price Tracker • Amazon, Newegg, Best Buy, B&amp;H</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="refreshBtn" class="btn btn-secondary" title="Run daily price check across retailers">
+          <span id="refreshSpinner" class="spinner hidden"></span>
+          🔄 Run Daily Check
+        </button>
+        <button id="addProductBtn" class="btn btn-primary">+ Track Hardware</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Status Banner -->
+    <section id="statusBanner" class="status-banner hidden"></section>
+
+    <!-- Summary KPIs -->
+    <section class="kpi-grid" id="kpiGrid">
+      <div class="kpi-card">
+        <span class="kpi-label">Tracked Hardware</span>
+        <strong class="kpi-value" id="kpiTotal">—</strong>
+        <span class="kpi-sub" id="kpiSplit">GPUs &amp; RAM Kits</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Retailer Listings</span>
+        <strong class="kpi-value" id="kpiListings">—</strong>
+        <span class="kpi-sub">Amazon • Newegg • Best Buy • B&amp;H</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Active Deals</span>
+        <strong class="kpi-value accent-green" id="kpiDeals">—</strong>
+        <span class="kpi-sub">Below 30-day avg or All-Time Low</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Last Daily Sync</span>
+        <strong class="kpi-value kpi-small" id="kpiLastSync">Seeded (30d)</strong>
+        <span class="kpi-sub">Auto-runs every 24h</span>
+      </div>
+    </section>
+
+    <!-- Top Deals Spotlight -->
+    <section class="section">
+      <div class="section-header">
+        <h2>🔥 Today's Top Deals</h2>
+        <span class="section-hint">Ranked by discount vs. 30-day average, MSRP &amp; all-time lows</span>
+      </div>
+      <div class="deals-grid" id="topDealsGrid"></div>
+    </section>
+
+    <!-- Full Catalog & Filters -->
+    <section class="section">
+      <div class="controls-bar">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-category="">All Hardware</button>
+          <button class="tab" data-category="GPU">GPUs</button>
+          <button class="tab" data-category="RAM">RAM Kits</button>
+        </div>
+
+        <div class="filters">
+          <input
+            type="search"
+            id="searchInput"
+            class="input"
+            placeholder="Search RTX 4070, DDR5-6000, Corsair..."
+          />
+          <select id="sortSelect" class="select">
+            <option value="deal_score">Sort: Best Deal Score</option>
+            <option value="price_asc">Sort: Lowest Price</option>
+            <option value="price_desc">Sort: Highest Price</option>
+            <option value="value">Sort: Best $/GB</option>
+          </select>
+          <label class="toggle-label">
+            <input type="checkbox" id="dealsOnlyToggle" />
+            <span>Deals Only</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="catalog-table">
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Best Price</th>
+              <th>Retailer</th>
+              <th>30d Avg / MSRP</th>
+              <th>All-Time Low</th>
+              <th>$/GB</th>
+              <th>Deal</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="catalogBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Product Detail & Price History Modal -->
+  <div id="detailModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="detailModal"></div>
+    <div class="modal-content modal-lg">
+      <div class="modal-header">
+        <div>
+          <span class="badge badge-cat" id="detailCategory">GPU</span>
+          <h3 id="detailTitle">Product Name</h3>
+          <p class="modal-sub" id="detailSpecs"></p>
+        </div>
+        <button class="icon-btn" data-close="detailModal" aria-label="Close">✕</button>
+      </div>
+
+      <div class="detail-metrics" id="detailMetrics"></div>
+
+      <div class="chart-card">
+        <div class="chart-header">
+          <h4>30-Day Daily Price History (USD)</h4>
+          <span class="chart-hint">Click legend items to toggle retailers</span>
+        </div>
+        <div class="chart-box">
+          <canvas id="priceChart"></canvas>
+        </div>
+      </div>
+
+      <div class="retailer-breakdown">
+        <h4>Retailer Prices &amp; Quick Update</h4>
+        <div id="retailerList" class="retailer-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Hardware Modal -->
+  <div id="addModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="addModal"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Track New GPU or RAM</h3>
+        <button class="icon-btn" data-close="addModal" aria-label="Close">✕</button>
+      </div>
+      <form id="addProductForm" class="form-grid">
+        <label>
+          Product Name
+          <input type="text" name="name" class="input" required placeholder="e.g., NVIDIA RTX 4070 Ti SUPER" />
+        </label>
+        <div class="form-row">
+          <label>
+            Brand
+            <input type="text" name="brand" class="input" required placeholder="e.g., ASUS" />
+          </label>
+          <label>
+            Category
+            <select name="category" class="select" required>
+              <option value="GPU">GPU</option>
+              <option value="RAM">RAM</option>
+            </select>
+          </label>
+        </div>
+        <label>
+          Specs
+          <input type="text" name="specs" class="input" required placeholder="e.g., 16GB GDDR6X • Triple Fan" />
+        </label>
+        <div class="form-row">
+          <label>
+            Capacity / VRAM (GB)
+            <input type="number" step="0.1" min="1" name="capacity_gb" class="input" required placeholder="16" />
+          </label>
+          <label>
+            MSRP (USD $)
+            <input type="number" step="0.01" min="1" name="msrp" class="input" required placeholder="799.99" />
+          </label>
+        </div>
+        <div class="form-row">
+          <label>
+            Primary Retailer
+            <select name="retailer" class="select" required>
+              <option value="Amazon">Amazon</option>
+              <option value="Newegg">Newegg</option>
+              <option value="Best Buy">Best Buy</option>
+              <option value="B&H">B&amp;H</option>
+            </select>
+          </label>
+          <label>
+            Current Price (USD $)
+            <input type="number" step="0.01" min="1" name="price" class="input" required placeholder="749.99" />
+          </label>
+        </div>
+        <label>
+          Product URL
+          <input type="url" name="url" class="input" required placeholder="https://www.amazon.com/dp/..." />
+        </label>
+        <div class="form-actions">
+          <button type="button" class="btn btn-secondary" data-close="addModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Add to Tracker</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

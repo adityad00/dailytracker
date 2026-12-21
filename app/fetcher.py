@@ -1,0 +1,205 @@
+from __future__ import annotations
+
+import re
+from datetime import date
+from typing import Optional
+
+import httpx
+from bs4 import BeautifulSoup
+
+from app.database import get_conn
+
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept-Language": "en-US,en;q=0.9",
+}
+
+PRICE_RE = re.compile(r"\$\s*([0-9]{1,4}(?:,[0-9]{3})*(?:\.[0-9]{2})?)")
+
+
+def _extract_price_from_html(retailer: str, html: str) -> Optional[float]:
+    """Best-effort extraction of USD price from a retailer product or search page."""
+    soup = BeautifulSoup(html, "html.parser")
+
+    selectors_by_retailer = {
+        "Amazon": [
+            "span.a-price span.a-offscreen",
+            "#priceblock_ourprice",
+            "#priceblock_dealprice",
+            ".a-price-whole",
+        ],
+        "Newegg": [
+            "li.price-current",
+            ".price-current",
+            "meta[itemprop='price']",
+        ],
+        "Best Buy": [
+            "div.priceView-hero-price span",
+            "[data-testid='customer-price'] span",
+        ],
+        "B&H": [
+            "[data-selenium='pricingPrice']",
+            "span[data-selenium='pricingPrice']",
+        ],
+    }
+
+    for sel in selectors_by_retailer.get(retailer, []):
+        el = soup.select_one(sel)
+        if not el:
+            continue
+        text = el.get("content") if el.name == "meta" else el.get_text(" ", strip=True)
+        if not text:
+            continue
+        match = PRICE_RE.search(text if "$" in text else f"${text}")
+        if match:
+            val = float(match.group(1).replace(",", ""))
+            if 10.0 <= val <= 10000.0:
+                return round(val, 2)
+
+    return None
+
+
+async def fetch_listing_price(retailer: str, url: str) -> tuple[Optional[float], str]:
+    """
+    Attempt a live HTTP fetch of a retailer URL.
+    Returns (price, status_note). Never raises on network/anti-bot failures.
+    """
+    if not url or not url.startswith("http"):
+        return None, "invalid_url"
+
+    try:
+        async with httpx.AsyncClient(headers=HEADERS, timeout=8.0, follow_redirects=True) as client:
+            resp = await client.get(url)
+            if resp.status_code in (403, 429, 503):
+                return None, f"blocked_{resp.status_code}"
+            if resp.status_code >= 400:
+                return None, f"http_{resp.status_code}"
+
+            price = _extract_price_from_html(retailer, resp.text)
+            if price is not None:
+                return price, "live"
+            return None, "parse_miss"
+    except httpx.TimeoutException:
+        return None, "timeout"
+    except Exception:
+        return None, "network_error"
+
+
+async def run_daily_price_check(product_id: Optional[int] = None) -> dict:
+    """
+    Run a daily price check across all (or one) product's retailer listings.
+    - If live extraction succeeds, records today's live price.
+    - If a retailer blocks/times out, preserves the latest known price for today
+      (so daily continuity is maintained) and logs the fallback status transparently.
+    """
+    today_str = date.today().isoformat()
+
+    with get_conn() as conn:
+        if product_id is not None:
+            listings = conn.execute(
+                "SELECT id, retailer, url FROM retailer_listings WHERE product_id = ?",
+                (product_id,),
+            ).fetchall()
+        else:
+            listings = conn.execute(
+                "SELECT id, retailer, url FROM retailer_listings"
+            ).fetchall()
+
+        log_cur = conn.execute(
+            "INSERT INTO fetch_logs (total_listings) VALUES (?)",
+            (len(listings),),
+        )
+        log_id = log_cur.lastrowid
+
+    live_updated = 0
+    fallback_used = 0
+
+    for listing in listings:
+        listing_id = listing["id"]
+        retailer = listing["retailer"]
+        url = listing["url"]
+
+        live_price, status = await fetch_listing_price(retailer, url)
+
+        with get_conn() as conn:
+            if live_price is not None:
+                live_updated += 1
+                conn.execute(
+                    """
+                    UPDATE retailer_listings
+                    SET last_status = 'live', last_checked = datetime('now')
+                    WHERE id = ?
+                    """,
+                    (listing_id,),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO price_history (listing_id, price, recorded_date, source)
+                    VALUES (?, ?, ?, 'live')
+                    ON CONFLICT(listing_id, recorded_date)
+                    DO UPDATE SET price = excluded.price, source = 'live'
+                    """,
+                    (listing_id, live_price, today_str),
+                )
+            else:
+                fallback_used += 1
+                conn.execute(
+                    """
+                    UPDATE retailer_listings
+                    SET last_status = ?, last_checked = datetime('now')
+                    WHERE id = ?
+                    """,
+                    (f"cached ({status})", listing_id),
+                )
+                # Ensure today has an entry using latest known price if missing
+                existing_today = conn.execute(
+                    "SELECT 1 FROM price_history WHERE listing_id = ? AND recorded_date = ?",
+                    (listing_id, today_str),
+                ).fetchone()
+                if not existing_today:
+                    latest = conn.execute(
+                        """
+                        SELECT price FROM price_history
+                        WHERE listing_id = ?
+                        ORDER BY recorded_date DESC, id DESC
+                        LIMIT 1
+                        """,
+                        (listing_id,),
+                    ).fetchone()
+                    if latest:
+                        conn.execute(
+                            """
+                            INSERT INTO price_history (listing_id, price, recorded_date, source)
+                            VALUES (?, ?, ?, 'cached')
+                            """,
+                            (listing_id, latest["price"], today_str),
+                        )
+
+    with get_conn() as conn:
+        conn.execute(
+            """
+            UPDATE fetch_logs
+            SET finished_at = datetime('now'),
+                live_updated = ?,
+                fallback_used = ?,
+                notes = ?
+            WHERE id = ?
+            """,
+            (
+                live_updated,
+                fallback_used,
+                f"Checked {len(listings)} listings: {live_updated} live, {fallback_used} cached fallback.",
+                log_id,
+            ),
+        )
+
+    return {
+        "total_listings": len(listings),
+        "live_updated": live_updated,
+        "fallback_used": fallback_used,
+        "date": today_str,
+    }
