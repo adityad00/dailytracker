@@ -707,33 +707,35 @@ def _seed_extra_categories(conn: sqlite3.Connection) -> None:
 
 
 VERIFIED_PRODUCT_IMAGES: dict[str, str] = {
-    "NVIDIA GeForce RTX 4090 Founders Edition": "https://www.primeabgb.com/wp-content/uploads/2026/11/MSI-RTX-4090-Gaming-X-Trio-24GB-Graphics-Card-RTX-4090-GAMING-X-TRIO-24G-300x300.jpg",
-    "ASUS TUF Gaming GeForce RTX 4080 SUPER OC": "https://www.primeabgb.com/wp-content/uploads/2026/09/Zotac-Rtx-4080-Super-Amp-Edition-16Gb-Gddr6X-Graphics-Card-ZT-D40820F-10P-300x300.jpg",
-    "MSI Gaming GeForce RTX 4070 SUPER Ventus 2X": "https://www.primeabgb.com/wp-content/uploads/2026/09/Galax-RTX-4070-Super-1-Click-OC-2X-V2-12GB-Graphics-Card-47SOM7MDABCD-300x300.jpg",
     "Gigabyte GeForce RTX 4060 Windforce OC": "https://www.vedantcomputers.com/image/cache/catalog/assets/product/gigabyte/graphics-card/gv-n406teagle-8gd/gv-n406teagle-8gd-1-350x350.JPG",
     "Sapphire PULSE AMD Radeon RX 7900 XTX": "https://www.primeabgb.com/wp-content/uploads/2026/09/Sapphire-Pulse-RX-7900-XTX-OC-24GB-Graphics-Card-11322-02-20G-20231025-081308.jpg",
     "ASRock Intel Arc B580 Challenger OC": "https://www.primeabgb.com/wp-content/uploads/2026/09/Asrock-Intel-Arc-B580-Challenger-12GB-OC-Graphic-Card-B580-CL-12GO-300x300.jpg",
     "Corsair Vengeance 32GB (2x16GB) DDR5-6000 CL30": "https://www.primeabgb.com/wp-content/uploads/2026/12/Corsair-Vengeance-64GB-2x32GB-DDR5-6400MHz-CL42-Desktop-Memory-Kit-Black-CMK64GX5M2B6400C42-1-300x300.jpg",
-    "G.Skill Trident Z5 Neo RGB 32GB (2x16GB) DDR5-6000 CL30": "https://www.primeabgb.com/wp-content/uploads/2026/11/G.Skill-Trident-Z5-Neo-RGB-32GB-16GBx2-6000MHz-CL30-RAM-F5-6000J3038F16GH2-TZ5NR-300x300.jpg",
+    "G.Skill Trident Z5 Neo RGB 32GB (2x16GB) DDR5-6000 CL30": "https://www.vedantcomputers.com/image/cache/catalog/assets/product/g-skill/ram/f5-6000j3038f16gh1-tz5nr/f5-6000j3038f16gh1-tz5nr-1-350x350.jpg",
     "Crucial Pro 64GB (2x32GB) DDR5-5600 CL46": "https://www.primeabgb.com/wp-content/uploads/2026/09/Crucial-Pro-32GB-16GBx2-6000-MHz-DDR5-Desktop-Memory-CP2K16G60C36U5B-300x300.jpg",
     "TEAMGROUP T-Force Delta RGB 32GB (2x16GB) DDR5-6000 CL30": "https://www.primeabgb.com/wp-content/uploads/2026/10/TeamGroup-T-Force-Delta-RGB-16GB-16GBx1-DDR5-6000MHz-Desktop-RAM-White-FF4D516G6000HC38A01.jpg",
     "Corsair Vengeance LPX 32GB (2x16GB) DDR4-3200 CL16": "https://www.primeabgb.com/wp-content/uploads/2026/09/Corsair-Vengeance-LPX-8GB-8GBx1-3200MHz-DDR4-Desktop-Memory-CMK8GX4M1E3200C16.jpg",
-    "Corsair Vengeance Pro 16GB (2x8GB) DDR3-1600 CL9": "https://www.primeabgb.com/wp-content/uploads/2026/09/Corsair-Vengeance-LPX-16GB-3200MHz-CL16-DDR4-Dekstop-Memory-CMK16GX4M1E3200Z16-300x300.jpg",
-    "G.Skill Ripjaws X 16GB (2x8GB) DDR3-1866 CL10": "https://www.vedantcomputers.com/image/cache/catalog/assets/product/g-skill/ram/f5-5600j4040c16gx1-rs5k/f5-5600j4040c16gx1-rs5k-1-350x350.jpg",
     "Samsung 990 PRO 2TB PCIe 4.0 NVMe M.2 SSD": "https://www.primeabgb.com/wp-content/uploads/2026/09/Samsung-990-PRO-2TB-PCI-Express-4.0-x4-Gen-4-NVMe-SSD-MZ-V9P2T0BW-300x300.jpg",
     "Crucial T700 2TB PCIe 5.0 NVMe M.2 SSD": "https://www.primeabgb.com/wp-content/uploads/2026/09/Crucial-T700-2TB-PCIe-5.0-x4-M.2-Internal-SSD-with-Heatsink-CT2000T700SSD5-300x300.jpg",
     "WD_BLACK SN850X 1TB PCIe 4.0 NVMe M.2 SSD": "https://www.primeabgb.com/wp-content/uploads/2026/09/WD-Black-SN850X-2TB-M.2-NVMe-Gen4-Internal-SSD-WDS200T2X0E.jpg",
     "Seagate IronWolf 4TB NAS 3.5-inch SATA Disk": "https://www.primeabgb.com/wp-content/uploads/2026/09/Seagate-NAS-HDD-ST4000VN000-4TB-64MB-Cache-SATA-Hard-Drive-300x300.jpg",
 }
 
+MISMATCHED_CLEAR_NAMES = (
+    "NVIDIA GeForce RTX 4090 Founders Edition",
+    "ASUS TUF Gaming GeForce RTX 4080 SUPER OC",
+    "MSI Gaming GeForce RTX 4070 SUPER Ventus 2X",
+    "Corsair Vengeance Pro 16GB (2x8GB) DDR3-1600 CL9",
+    "G.Skill Ripjaws X 16GB (2x8GB) DDR3-1866 CL10",
+)
+
 
 def _seed_product_images(conn: sqlite3.Connection) -> None:
-    """Populate real product photo URLs for catalog items that don't have one yet."""
+    """Populate exact brand-matched product photo URLs and clear any mismatched ones."""
     for name, url in VERIFIED_PRODUCT_IMAGES.items():
-        conn.execute(
-            "UPDATE products SET image_url = ? WHERE name = ? AND (image_url IS NULL OR image_url = '')",
-            (url, name),
-        )
+        conn.execute("UPDATE products SET image_url = ? WHERE name = ?", (url, name))
+    for name in MISMATCHED_CLEAR_NAMES:
+        conn.execute("UPDATE products SET image_url = '' WHERE name = ?", (name,))
 
 
 def _migrate_retailer_listings(conn: sqlite3.Connection) -> None:
