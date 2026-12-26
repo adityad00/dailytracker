@@ -132,6 +132,38 @@ def compute_product_summary(conn: sqlite3.Connection, product_row: sqlite3.Row) 
         elif deal_score >= 18 or pct_below_avg >= 4 or pct_below_msrp >= 8:
             deal_badge = "Good Deal"
 
+    # Daily best-price series for stock-style changes & sparkline
+    daily_best_rows = conn.execute(
+        """
+        SELECT ph.recorded_date, MIN(ph.price) AS best_day_price
+        FROM price_history ph
+        JOIN retailer_listings rl ON rl.id = ph.listing_id
+        WHERE rl.product_id = ?
+        GROUP BY ph.recorded_date
+        ORDER BY ph.recorded_date ASC
+        """,
+        (product_id,),
+    ).fetchall()
+    daily_best = [(r["recorded_date"], float(r["best_day_price"])) for r in daily_best_rows]
+
+    def _calc_change(lookback_days: int) -> dict[str, float]:
+        if len(daily_best) < 2:
+            return {"amount": 0.0, "pct": 0.0}
+        latest_val = daily_best[-1][1]
+        idx = max(0, len(daily_best) - 1 - lookback_days)
+        prev_val = daily_best[idx][1]
+        diff = round(latest_val - prev_val, 2)
+        pct = round((diff / prev_val) * 100, 2) if prev_val > 0 else 0.0
+        return {"amount": diff, "pct": pct}
+
+    changes = {
+        "1d": _calc_change(1),
+        "7d": _calc_change(7),
+        "30d": _calc_change(30),
+        "365d": _calc_change(365),
+    }
+    sparkline = [p for _, p in daily_best[-30:]]
+
     return {
         "id": product_id,
         "name": product_row["name"],
@@ -151,6 +183,8 @@ def compute_product_summary(conn: sqlite3.Connection, product_row: sqlite3.Row) 
         "price_per_gb": price_per_gb,
         "deal_score": deal_score,
         "deal_badge": deal_badge,
+        "changes": changes,
+        "sparkline": sparkline,
         "retailers": retailer_prices,
     }
 
@@ -198,3 +232,50 @@ def get_product_history(conn: sqlite3.Connection, product_id: int, days: int = 3
         )
 
     return {"dates": sorted_dates, "datasets": datasets}
+
+
+def get_market_trend(
+    conn: sqlite3.Connection, days: int = 30, category: str | None = None
+) -> dict[str, Any]:
+    """
+    Return stock-style market index trend (average of each product's daily best price)
+    for the requested timeframe (e.g. 2 for Today, 7 for 1W, 30 for 1M, 365 for 1Y).
+    """
+    where_clause = "WHERE p.category = ?" if category in ("GPU", "RAM") else ""
+    params: tuple = (category,) if category in ("GPU", "RAM") else ()
+
+    rows = conn.execute(
+        f"""
+        SELECT recorded_date, ROUND(AVG(best_price), 2) AS index_price
+        FROM (
+            SELECT ph.recorded_date, rl.product_id, MIN(ph.price) AS best_price
+            FROM price_history ph
+            JOIN retailer_listings rl ON rl.id = ph.listing_id
+            JOIN products p ON p.id = rl.product_id
+            {where_clause}
+            GROUP BY ph.recorded_date, rl.product_id
+        )
+        GROUP BY recorded_date
+        ORDER BY recorded_date DESC
+        LIMIT ?
+        """,
+        (*params, days),
+    ).fetchall()
+
+    ordered = list(reversed(rows))
+    dates = [r["recorded_date"] for r in ordered]
+    prices = [float(r["index_price"]) for r in ordered]
+
+    start_price = prices[0] if prices else 0.0
+    end_price = prices[-1] if prices else 0.0
+    change_amount = round(end_price - start_price, 2)
+    change_pct = round((change_amount / start_price) * 100, 2) if start_price > 0 else 0.0
+
+    return {
+        "dates": dates,
+        "prices": prices,
+        "start_price": start_price,
+        "end_price": end_price,
+        "change_amount": change_amount,
+        "change_pct": change_pct,
+    }

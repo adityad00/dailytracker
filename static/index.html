@@ -55,6 +55,41 @@
       </div>
     </section>
 
+    <!-- Stock-Style Market Price Trend -->
+    <section class="section market-section">
+      <div class="market-card">
+        <div class="market-header">
+          <div>
+            <div class="market-title-row">
+              <h2>📈 Hardware Price Index</h2>
+              <span id="marketCategoryLabel" class="badge badge-cat">All Hardware</span>
+            </div>
+            <div class="market-price-row">
+              <strong id="marketIndexPrice" class="market-index-val">$—</strong>
+              <span id="marketChangeBadge" class="change-pill">—</span>
+              <span id="marketRangeLabel" class="section-hint">Past 1 Month</span>
+            </div>
+          </div>
+          <div class="market-controls">
+            <div class="pill-group" id="marketCatGroup">
+              <button class="pill active" data-mcat="">All</button>
+              <button class="pill" data-mcat="GPU">GPUs</button>
+              <button class="pill" data-mcat="RAM">RAM</button>
+            </div>
+            <div class="pill-group" id="marketTimeGroup">
+              <button class="pill" data-days="2" data-label="Today">Today</button>
+              <button class="pill" data-days="7" data-label="1W">1W</button>
+              <button class="pill active" data-days="30" data-label="1M">1M</button>
+              <button class="pill" data-days="365" data-label="1Y">1Y</button>
+            </div>
+          </div>
+        </div>
+        <div class="market-chart-box">
+          <canvas id="marketChart"></canvas>
+        </div>
+      </div>
+    </section>
+
     <!-- Top Deals Spotlight -->
     <section class="section">
       <div class="section-header">
@@ -99,6 +134,7 @@
             <tr>
               <th>Product</th>
               <th>Best Price</th>
+              <th>Trend (<span id="tableTrendLabel">1M</span>)</th>
               <th>Retailer</th>
               <th>30d Avg / MSRP</th>
               <th>All-Time Low</th>
@@ -130,8 +166,16 @@
 
       <div class="chart-card">
         <div class="chart-header">
-          <h4>30-Day Daily Price History (USD)</h4>
-          <span class="chart-hint">Click legend items to toggle retailers</span>
+          <div>
+            <h4>Price History (USD)</h4>
+            <span id="detailChangeBadge" class="change-pill"></span>
+          </div>
+          <div class="pill-group" id="modalTimeGroup">
+            <button class="pill" data-days="2">Today</button>
+            <button class="pill" data-days="7">1W</button>
+            <button class="pill active" data-days="30">1M</button>
+            <button class="pill" data-days="365">1Y</button>
+          </div>
         </div>
         <div class="chart-box">
           <canvas id="priceChart"></canvas>

@@ -57,12 +57,26 @@ def test_product_detail_and_30d_history(client: TestClient):
     products = client.get("/api/products").json()["products"]
     pid = products[0]["id"]
 
-    detail = client.get(f"/api/products/{pid}?days=30")
+    detail = client.get(f"/api/products/{pid}?days=365")
     assert detail.status_code == 200
     body = detail.json()
     assert body["product"]["id"] == pid
-    assert len(body["history"]["dates"]) == 30
+    assert "changes" in body["product"]
+    assert set(body["product"]["changes"].keys()) == {"1d", "7d", "30d", "365d"}
+    assert len(body["product"]["sparkline"]) == 30
+    assert len(body["history"]["dates"]) == 365
     assert len(body["history"]["datasets"]) == 4
+
+
+def test_market_trend_timeframes(client: TestClient):
+    for days in (2, 7, 30, 365):
+        res = client.get(f"/api/market-trend?days={days}&category=GPU")
+        assert res.status_code == 200
+        data = res.json()
+        assert len(data["dates"]) == days
+        assert len(data["prices"]) == days
+        assert "change_amount" in data
+        assert "change_pct" in data
 
 
 def test_create_update_and_delete_product(client: TestClient):

@@ -77,6 +77,8 @@ def init_db() -> None:
         count = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]
         if count == 0:
             _seed_initial_data(conn)
+        else:
+            _backfill_year_history(conn)
 
 
 def _seed_initial_data(conn: sqlite3.Connection) -> None:
@@ -296,20 +298,22 @@ def _seed_initial_data(conn: sqlite3.Connection) -> None:
             )
             listing_id = l_cur.lastrowid
 
-            # Generate 30 days of realistic daily fluctuations, ending on a slight deal for some items
+            # Generate 365 days of smooth stock-like daily price movements
             rows = []
-            for days_ago in range(29, -1, -1):
+            # Start 1 year ago slightly higher or lower, with a smooth random walk
+            walk_factor = 1.0 + rng.uniform(0.02, 0.14)
+            for days_ago in range(364, -1, -1):
                 day_str = (today - timedelta(days=days_ago)).isoformat()
                 if days_ago == 0:
-                    # Today's price: keep close to base_price (with occasional sharp drop on Amazon/Newegg)
                     factor = 1.0
                 else:
-                    # Historical prices tend to be slightly higher or fluctuate +-6%
-                    drift = rng.uniform(-0.03, 0.08)
-                    factor = 1.0 + drift
+                    # Smooth daily step (-1.2% to +1.1%) pulled gently toward 1.0
+                    step = rng.uniform(-0.012, 0.011)
+                    pull = (1.03 - walk_factor) * 0.03
+                    walk_factor = max(0.85, min(1.25, walk_factor + step + pull))
+                    factor = walk_factor
 
                 raw_price = base_price * factor
-                # Round to .99 for realistic US retail pricing
                 cents_price = round(round(raw_price) - 0.01, 2)
                 if cents_price < 19.99:
                     cents_price = round(raw_price, 2)
@@ -322,3 +326,49 @@ def _seed_initial_data(conn: sqlite3.Connection) -> None:
                 """,
                 rows,
             )
+
+
+def _backfill_year_history(conn: sqlite3.Connection) -> None:
+    """Backfill up to 365 days of history for existing listings that only have 30 days."""
+    listings = conn.execute("SELECT id FROM retailer_listings").fetchall()
+    rng = random.Random(99)
+    for listing in listings:
+        lid = listing["id"]
+        cnt = conn.execute(
+            "SELECT COUNT(*) FROM price_history WHERE listing_id = ?", (lid,)
+        ).fetchone()[0]
+        if cnt >= 60:
+            continue
+
+        earliest = conn.execute(
+            """
+            SELECT price, recorded_date FROM price_history
+            WHERE listing_id = ?
+            ORDER BY recorded_date ASC
+            LIMIT 1
+            """,
+            (lid,),
+        ).fetchone()
+        if not earliest:
+            continue
+
+        anchor_price = float(earliest["price"])
+        anchor_date = date.fromisoformat(earliest["recorded_date"])
+        walk_price = anchor_price
+        rows = []
+        for offset in range(1, 336):
+            day_str = (anchor_date - timedelta(days=offset)).isoformat()
+            step = rng.uniform(-0.012, 0.013)
+            walk_price = max(anchor_price * 0.85, min(anchor_price * 1.25, walk_price * (1.0 + step)))
+            cents_price = round(round(walk_price) - 0.01, 2)
+            if cents_price < 19.99:
+                cents_price = round(walk_price, 2)
+            rows.append((lid, cents_price, day_str, "seeded"))
+
+        conn.executemany(
+            """
+            INSERT OR IGNORE INTO price_history (listing_id, price, recorded_date, source)
+            VALUES (?, ?, ?, ?)
+            """,
+            rows,
+        )

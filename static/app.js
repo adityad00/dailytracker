@@ -3,7 +3,13 @@ const state = {
   search: "",
   dealsOnly: false,
   sort: "deal_score",
+  marketDays: 30,
+  marketCategory: "",
+  marketLabel: "1M",
+  modalProductId: null,
+  modalDays: 30,
   chartInstance: null,
+  marketChartInstance: null,
 };
 
 const RETAILER_COLORS = {
@@ -13,14 +19,59 @@ const RETAILER_COLORS = {
   "B&H": "#10b981",
 };
 
+const RANGE_LABELS = {
+  2: "Today (vs. Yesterday)",
+  7: "Past 1 Week",
+  30: "Past 1 Month",
+  365: "Past 1 Year",
+};
+
 const fmtUSD = (val) =>
-  val === null || val === undefined ? "—" : `$${Number(val).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  val === null || val === undefined
+    ? "—"
+    : `$${Number(val).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 function badgeClass(badge) {
   if (badge === "All-Time Low") return "badge-atl";
   if (badge === "Great Deal") return "badge-great";
   if (badge === "Good Deal") return "badge-good";
   return "badge-fair";
+}
+
+function formatChange(amount, pct) {
+  if (amount === undefined || amount === null || Math.abs(amount) < 0.01) {
+    return { text: "— 0.0%", cls: "change-flat", color: "#9ca3af" };
+  }
+  const isDown = amount < 0;
+  const arrow = isDown ? "▼" : "▲";
+  const sign = isDown ? "-" : "+";
+  const absAmt = Math.abs(amount).toFixed(2);
+  const absPct = Math.abs(pct).toFixed(1);
+  return {
+    text: `${arrow} ${sign}$${absAmt} (${sign}${absPct}%)`,
+    cls: isDown ? "change-down" : "change-up",
+    color: isDown ? "#10b981" : "#ef4444",
+  };
+}
+
+function buildSparklineSVG(values, strokeColor) {
+  if (!values || values.length < 2) return "";
+  const w = 74;
+  const h = 26;
+  const pad = 2;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  const points = values
+    .map((v, i) => {
+      const x = (i / (values.length - 1)) * (w - pad * 2) + pad;
+      const y = h - pad - ((v - min) / span) * (h - pad * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+  return `<svg class="sparkline-svg" viewBox="0 0 ${w} ${h}" aria-hidden="true">
+    <polyline fill="none" stroke="${strokeColor}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="${points}" />
+  </svg>`;
 }
 
 function showBanner(msg) {
@@ -48,6 +99,75 @@ async function loadStatus() {
     const latest = data.recent_logs[0];
     document.getElementById("kpiLastSync").textContent = `${latest.live_updated} live / ${latest.fallback_used} cached`;
   }
+}
+
+async function loadMarketTrend() {
+  const params = new URLSearchParams({ days: String(state.marketDays) });
+  if (state.marketCategory) params.set("category", state.marketCategory);
+
+  const data = await fetchJSON(`/api/market-trend?${params.toString()}`);
+  document.getElementById("marketCategoryLabel").textContent = state.marketCategory
+    ? `${state.marketCategory} Index`
+    : "All Hardware";
+  document.getElementById("marketIndexPrice").textContent = fmtUSD(data.end_price);
+  document.getElementById("marketRangeLabel").textContent = RANGE_LABELS[state.marketDays] || "";
+  document.getElementById("tableTrendLabel").textContent = state.marketLabel;
+
+  const chg = formatChange(data.change_amount, data.change_pct);
+  const badge = document.getElementById("marketChangeBadge");
+  badge.textContent = chg.text;
+  badge.className = `change-pill ${chg.cls}`;
+
+  const ctx = document.getElementById("marketChart").getContext("2d");
+  if (state.marketChartInstance) state.marketChartInstance.destroy();
+
+  const lineColor = data.change_amount <= 0 ? "#10b981" : "#ef4444";
+  const grad = ctx.createLinearGradient(0, 0, 0, 220);
+  grad.addColorStop(0, data.change_amount <= 0 ? "rgba(16, 185, 129, 0.28)" : "rgba(239, 68, 68, 0.28)");
+  grad.addColorStop(1, "rgba(11, 15, 25, 0.0)");
+
+  state.marketChartInstance = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: data.dates,
+      datasets: [
+        {
+          label: "Avg Best Price (USD)",
+          data: data.prices,
+          borderColor: lineColor,
+          backgroundColor: grad,
+          fill: true,
+          borderWidth: 2.2,
+          tension: 0.25,
+          pointRadius: data.dates.length <= 10 ? 3 : 0,
+          pointHoverRadius: 5,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: (c) => `Index Avg: ${fmtUSD(c.parsed.y)}`,
+          },
+        },
+      },
+      scales: {
+        x: {
+          ticks: { color: "#9ca3af", maxTicksLimit: 8 },
+          grid: { color: "rgba(255,255,255,0.04)" },
+        },
+        y: {
+          ticks: { color: "#9ca3af", callback: (v) => `$${v}` },
+          grid: { color: "rgba(255,255,255,0.06)" },
+        },
+      },
+    },
+  });
 }
 
 async function loadTopDeals() {
@@ -89,6 +209,13 @@ async function loadTopDeals() {
   });
 }
 
+function getChangeKeyForDays(days) {
+  if (days <= 2) return "1d";
+  if (days <= 7) return "7d";
+  if (days <= 30) return "30d";
+  return "365d";
+}
+
 async function loadProducts() {
   const params = new URLSearchParams();
   if (state.category) params.set("category", state.category);
@@ -106,11 +233,17 @@ async function loadProducts() {
   }
 
   if (data.products.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:28px;">No matching hardware found.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:28px;">No matching hardware found.</td></tr>`;
     return;
   }
 
+  const changeKey = getChangeKeyForDays(state.marketDays);
+
   data.products.forEach((p) => {
+    const chgObj = (p.changes && p.changes[changeKey]) || { amount: 0, pct: 0 };
+    const chg = formatChange(chgObj.amount, chgObj.pct);
+    const spark = buildSparklineSVG(p.sparkline || [], chg.color);
+
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td>
@@ -118,6 +251,12 @@ async function loadProducts() {
         <div class="prod-specs"><span class="badge badge-cat">${p.category}</span> ${p.specs}</div>
       </td>
       <td><strong>${fmtUSD(p.best_price)}</strong></td>
+      <td>
+        <div class="sparkline-cell">
+          ${spark}
+          <span class="change-pill ${chg.cls}">${chg.text}</span>
+        </div>
+      </td>
       <td>${p.best_retailer || "—"}</td>
       <td>
         <div>${fmtUSD(p.avg_30d)}</div>
@@ -151,14 +290,28 @@ async function loadProducts() {
   });
 }
 
-async function openDetailModal(productId) {
-  const data = await fetchJSON(`/api/products/${productId}?days=30`);
+async function openDetailModal(productId, days = state.modalDays) {
+  state.modalProductId = productId;
+  state.modalDays = days;
+
+  document.querySelectorAll("#modalTimeGroup .pill").forEach((btn) => {
+    btn.classList.toggle("active", Number(btn.dataset.days) === days);
+  });
+
+  const data = await fetchJSON(`/api/products/${productId}?days=${days}`);
   const p = data.product;
   const history = data.history;
 
   document.getElementById("detailCategory").textContent = p.category;
   document.getElementById("detailTitle").textContent = p.name;
   document.getElementById("detailSpecs").textContent = p.specs;
+
+  const chgKey = getChangeKeyForDays(days);
+  const chgObj = (p.changes && p.changes[chgKey]) || { amount: 0, pct: 0 };
+  const chg = formatChange(chgObj.amount, chgObj.pct);
+  const detailChgBadge = document.getElementById("detailChangeBadge");
+  detailChgBadge.textContent = `${chg.text} (${RANGE_LABELS[days] || ""})`;
+  detailChgBadge.className = `change-pill ${chg.cls}`;
 
   document.getElementById("detailMetrics").innerHTML = `
     <div class="metric-box"><span>Best Price</span><strong class="accent-green">${fmtUSD(p.best_price)}</strong></div>
@@ -168,7 +321,6 @@ async function openDetailModal(productId) {
     <div class="metric-box"><span>Deal Score</span><strong>${p.deal_score}/100</strong></div>
   `;
 
-  // Render Chart.js
   const ctx = document.getElementById("priceChart").getContext("2d");
   if (state.chartInstance) state.chartInstance.destroy();
 
@@ -183,13 +335,15 @@ async function openDetailModal(productId) {
         backgroundColor: "transparent",
         borderWidth: 2,
         tension: 0.25,
-        pointRadius: 2,
+        pointRadius: history.dates.length <= 14 ? 3 : 0,
+        pointHoverRadius: 5,
         spanGaps: true,
       })),
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
       plugins: {
         legend: { labels: { color: "#e5e7eb" } },
       },
@@ -206,7 +360,6 @@ async function openDetailModal(productId) {
     },
   });
 
-  // Render Retailer Breakdown + Quick Manual Price Update
   const list = document.getElementById("retailerList");
   list.innerHTML = "";
   p.retailers.forEach((r) => {
@@ -233,7 +386,7 @@ async function openDetailModal(productId) {
         body: JSON.stringify({ retailer: r.retailer, price: val, in_stock: true }),
       });
       showBanner(`Updated ${r.retailer} price for ${p.name} to ${fmtUSD(val)}.`);
-      await openDetailModal(p.id);
+      await openDetailModal(p.id, state.modalDays);
       await refreshAllViews();
     });
 
@@ -244,10 +397,39 @@ async function openDetailModal(productId) {
 }
 
 async function refreshAllViews() {
-  await Promise.all([loadStatus(), loadTopDeals(), loadProducts()]);
+  await Promise.all([loadStatus(), loadMarketTrend(), loadTopDeals(), loadProducts()]);
 }
 
-// Event Listeners
+// Market Trend Controls
+document.querySelectorAll("#marketCatGroup .pill").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#marketCatGroup .pill").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    state.marketCategory = btn.dataset.mcat;
+    loadMarketTrend();
+  });
+});
+
+document.querySelectorAll("#marketTimeGroup .pill").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#marketTimeGroup .pill").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    state.marketDays = Number(btn.dataset.days);
+    state.marketLabel = btn.dataset.label;
+    loadMarketTrend();
+    loadProducts();
+  });
+});
+
+document.querySelectorAll("#modalTimeGroup .pill").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (state.modalProductId !== null) {
+      openDetailModal(state.modalProductId, Number(btn.dataset.days));
+    }
+  });
+});
+
+// Catalog Controls
 document.querySelectorAll(".tab").forEach((tab) => {
   tab.addEventListener("click", () => {
     document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));

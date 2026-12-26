@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.database import get_conn, init_db
-from app.deals import compute_product_summary, get_product_history
+from app.deals import compute_product_summary, get_market_trend, get_product_history
 from app.fetcher import run_daily_price_check
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -129,8 +129,18 @@ def get_top_deals(limit: int = Query(6, ge=1, le=20)):
     return {"deals": items[:limit]}
 
 
+@app.get("/api/market-trend")
+def market_trend(
+    days: int = Query(30, ge=2, le=365),
+    category: Optional[Literal["GPU", "RAM"]] = None,
+):
+    with get_conn() as conn:
+        trend = get_market_trend(conn, days=days, category=category)
+    return trend
+
+
 @app.get("/api/products/{product_id}")
-def get_product_detail(product_id: int, days: int = Query(30, ge=7, le=365)):
+def get_product_detail(product_id: int, days: int = Query(30, ge=2, le=365)):
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
         if not row:
