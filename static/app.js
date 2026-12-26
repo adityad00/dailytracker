@@ -10,8 +10,11 @@ const state = {
   marketLabel: "1M",
   modalProductId: null,
   modalDays: 30,
+  compareIds: [],
+  compareDays: 30,
   chartInstance: null,
   marketChartInstance: null,
+  compareChartInstance: null,
 };
 
 const REGION_META = {
@@ -305,7 +308,7 @@ async function loadProducts() {
   }
 
   if (data.products.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:28px;">No matching hardware found.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:28px;">No matching hardware found.</td></tr>`;
     return;
   }
 
@@ -315,9 +318,13 @@ async function loadProducts() {
     const chgObj = (p.changes && p.changes[changeKey]) || { amount: 0, pct: 0 };
     const chg = formatChange(chgObj.amount, chgObj.pct, p.currency);
     const spark = buildSparklineSVG(p.sparkline || [], chg.color);
+    const isChecked = state.compareIds.includes(p.id);
 
     const tr = document.createElement("tr");
     tr.innerHTML = `
+      <td>
+        <input type="checkbox" class="compare-check" data-id="${p.id}" ${isChecked ? "checked" : ""} aria-label="Compare ${p.name}" />
+      </td>
       <td>
         <div class="prod-name" data-id="${p.id}">${p.name}</div>
         <div class="prod-specs"><span class="badge badge-cat">${p.category}</span> ${p.specs}</div>
@@ -346,6 +353,23 @@ async function loadProducts() {
       </td>
     `;
     tbody.appendChild(tr);
+  });
+
+  tbody.querySelectorAll(".compare-check").forEach((cb) => {
+    cb.addEventListener("change", () => {
+      const id = Number(cb.dataset.id);
+      if (cb.checked) {
+        if (state.compareIds.length >= 3) {
+          cb.checked = false;
+          showBanner("You can compare up to 3 products at once.");
+          return;
+        }
+        if (!state.compareIds.includes(id)) state.compareIds.push(id);
+      } else {
+        state.compareIds = state.compareIds.filter((x) => x !== id);
+      }
+      updateCompareBar();
+    });
   });
 
   tbody.querySelectorAll(".prod-name, .history-btn").forEach((el) => {
@@ -633,6 +657,151 @@ document.getElementById("exportCsvBtn").addEventListener("click", async () => {
   a.href = URL.createObjectURL(blob);
   a.download = `siliconpulse-${state.region.toLowerCase()}-${state.category ? state.category.toLowerCase() : "all"}.csv`;
   a.click();
+});
+
+function updateCompareBar() {
+  const bar = document.getElementById("compareBar");
+  const text = document.getElementById("compareBarText");
+  const btn = document.getElementById("openCompareBtn");
+  const count = state.compareIds.length;
+  if (count === 0) {
+    bar.classList.add("hidden");
+    return;
+  }
+  bar.classList.remove("hidden");
+  text.textContent = `${count}/3 selected for comparison`;
+  btn.disabled = count < 2;
+  btn.textContent = count >= 2 ? `⚖️ Compare (${count})` : "⚖️ Select 2–3";
+}
+
+async function openCompareModal(days = state.compareDays) {
+  if (state.compareIds.length < 2) return;
+  state.compareDays = days;
+
+  document.querySelectorAll("#compareTimeGroup .pill").forEach((btn) => {
+    btn.classList.toggle("active", Number(btn.dataset.days) === days);
+  });
+
+  const idsParam = state.compareIds.join(",");
+  const data = await fetchJSON(`/api/compare?ids=${idsParam}&days=${days}&region=${state.region}`);
+  const reg = REGION_META[state.region] || REGION_META.US;
+  document.getElementById("compareSubtitle").textContent = `${reg.label} (${data.currency}) • ${RANGE_LABELS[days] || ""}`;
+
+  const prods = data.products;
+  const minPrice = Math.min(...prods.map((p) => p.best_price ?? 1e12));
+  const minPerGb = Math.min(...prods.map((p) => p.price_per_gb ?? 1e12));
+  const maxScore = Math.max(...prods.map((p) => p.deal_score ?? 0));
+  const chgKey = getChangeKeyForDays(days);
+
+  const table = document.getElementById("compareTable");
+  table.innerHTML = `
+    <thead>
+      <tr>
+        <th>Metric</th>
+        ${prods.map((p) => `<th>${p.name}</th>`).join("")}
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Specs</strong></td>
+        ${prods.map((p) => `<td class="prod-specs">${p.specs}</td>`).join("")}
+      </tr>
+      <tr>
+        <td><strong>Best Price</strong></td>
+        ${prods
+          .map(
+            (p) =>
+              `<td><strong class="${p.best_price === minPrice ? "accent-green" : ""}">${fmtPrice(p.best_price, data.currency)}</strong> <span class="prod-specs">(${p.best_retailer || "—"})</span></td>`
+          )
+          .join("")}
+      </tr>
+      <tr>
+        <td><strong>$/GB Value</strong></td>
+        ${prods
+          .map(
+            (p) =>
+              `<td><strong class="${p.price_per_gb === minPerGb ? "accent-green" : ""}">${p.price_per_gb !== null ? `${fmtPrice(p.price_per_gb, data.currency)}/GB` : "—"}</strong></td>`
+          )
+          .join("")}
+      </tr>
+      <tr>
+        <td><strong>30-Day Avg</strong></td>
+        ${prods.map((p) => `<td>${fmtPrice(p.avg_30d, data.currency)}</td>`).join("")}
+      </tr>
+      <tr>
+        <td><strong>All-Time Low</strong></td>
+        ${prods.map((p) => `<td>${fmtPrice(p.all_time_low, data.currency)}</td>`).join("")}
+      </tr>
+      <tr>
+        <td><strong>Period Change</strong></td>
+        ${prods
+          .map((p) => {
+            const c = (p.changes && p.changes[chgKey]) || { amount: 0, pct: 0 };
+            const fc = formatChange(c.amount, c.pct, data.currency);
+            return `<td><span class="change-pill ${fc.cls}">${fc.text}</span></td>`;
+          })
+          .join("")}
+      </tr>
+      <tr>
+        <td><strong>Deal Score</strong></td>
+        ${prods
+          .map(
+            (p) =>
+              `<td><strong class="${p.deal_score === maxScore ? "accent-green" : ""}">${p.deal_score}/100</strong> <span class="badge ${badgeClass(p.deal_badge)}">${p.deal_badge}</span></td>`
+          )
+          .join("")}
+      </tr>
+    </tbody>
+  `;
+
+  const ctx = document.getElementById("compareChart").getContext("2d");
+  if (state.compareChartInstance) state.compareChartInstance.destroy();
+
+  state.compareChartInstance = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: data.dates,
+      datasets: data.datasets.map((ds, idx) => ({
+        label: ds.name,
+        data: ds.prices,
+        borderColor: RETAILER_COLORS[idx % RETAILER_COLORS.length],
+        backgroundColor: "transparent",
+        borderWidth: 2.2,
+        tension: 0.25,
+        pointRadius: data.dates.length <= 14 ? 3 : 0,
+        pointHoverRadius: 5,
+        spanGaps: true,
+      })),
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: { labels: { color: "#e5e7eb" } } },
+      scales: {
+        x: { ticks: { color: "#9ca3af", maxTicksLimit: 8 }, grid: { color: "rgba(255,255,255,0.05)" } },
+        y: {
+          ticks: {
+            color: "#9ca3af",
+            callback: (v) => `${data.currency_symbol}${Number(v).toLocaleString()}`,
+          },
+          grid: { color: "rgba(255,255,255,0.07)" },
+        },
+      },
+    },
+  });
+
+  document.getElementById("compareModal").classList.remove("hidden");
+}
+
+document.getElementById("openCompareBtn").addEventListener("click", () => openCompareModal());
+document.getElementById("clearCompareBtn").addEventListener("click", () => {
+  state.compareIds = [];
+  document.querySelectorAll(".compare-check").forEach((cb) => (cb.checked = false));
+  updateCompareBar();
+});
+document.querySelectorAll("#compareTimeGroup .pill").forEach((btn) => {
+  btn.addEventListener("click", () => openCompareModal(Number(btn.dataset.days)));
 });
 
 // Initial load

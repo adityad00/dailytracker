@@ -151,6 +151,7 @@
         <table class="catalog-table">
           <thead>
             <tr>
+              <th style="width:36px;" title="Select 2-3 items to compare">⚖️</th>
               <th>Product</th>
               <th>Best Price</th>
               <th>Trend (<span id="tableTrendLabel">1M</span>)</th>
@@ -167,6 +168,48 @@
       </div>
     </section>
   </main>
+
+  <!-- Floating Compare Bar -->
+  <div id="compareBar" class="compare-bar hidden">
+    <span id="compareBarText">0 selected for comparison</span>
+    <div class="compare-bar-actions">
+      <button id="clearCompareBtn" class="btn btn-secondary btn-sm">Clear</button>
+      <button id="openCompareBtn" class="btn btn-primary btn-sm" disabled>⚖️ Compare (2–3)</button>
+    </div>
+  </div>
+
+  <!-- Side-by-Side Compare Modal -->
+  <div id="compareModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="compareModal"></div>
+    <div class="modal-content modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3>⚖️ Side-by-Side Comparison</h3>
+          <p class="modal-sub" id="compareSubtitle">Comparing selected hardware</p>
+        </div>
+        <button class="icon-btn" data-close="compareModal" aria-label="Close">✕</button>
+      </div>
+
+      <div class="table-wrap" style="margin-bottom:18px;">
+        <table class="catalog-table" id="compareTable"></table>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-header">
+          <h4>Price History Overlay</h4>
+          <div class="pill-group" id="compareTimeGroup">
+            <button class="pill" data-days="2">Today</button>
+            <button class="pill" data-days="7">1W</button>
+            <button class="pill active" data-days="30">1M</button>
+            <button class="pill" data-days="365">1Y</button>
+          </div>
+        </div>
+        <div class="chart-box">
+          <canvas id="compareChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Product Detail & Price History Modal -->
   <div id="detailModal" class="modal hidden" role="dialog" aria-modal="true">

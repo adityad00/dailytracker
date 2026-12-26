@@ -12,8 +12,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.database import get_conn, init_db
-from app.deals import compute_product_summary, get_market_trend, get_product_history
+from app.deals import (
+    compute_product_summary,
+    get_compare_data,
+    get_market_trend,
+    get_product_history,
+)
 from app.fetcher import run_daily_price_check
+from app.fx import get_fx_snapshot, refresh_fx_rates
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -31,6 +37,7 @@ async def _daily_scheduler_loop() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    await refresh_fx_rates()
     task = asyncio.create_task(_daily_scheduler_loop())
     try:
         yield
@@ -168,6 +175,30 @@ def market_trend(
     with get_conn() as conn:
         trend = get_market_trend(conn, days=days, category=category, region=region)
     return trend
+
+
+@app.get("/api/fx-rates")
+async def fx_rates():
+    await refresh_fx_rates()
+    return get_fx_snapshot()
+
+
+@app.get("/api/compare")
+def compare_products(
+    ids: str = Query(..., description="Comma-separated product IDs (2 to 3)"),
+    days: int = Query(30, ge=2, le=365),
+    region: RegionType = "US",
+):
+    try:
+        parsed_ids = [int(x.strip()) for x in ids.split(",") if x.strip()]
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid product IDs")
+
+    if len(parsed_ids) < 2 or len(parsed_ids) > 3:
+        raise HTTPException(status_code=400, detail="Select 2 or 3 products to compare")
+
+    with get_conn() as conn:
+        return get_compare_data(conn, parsed_ids, days=days, region=region)
 
 
 @app.get("/api/products/{product_id}")

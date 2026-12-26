@@ -3,17 +3,19 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
+from app.fx import get_rate
+
 CURRENCY_META: dict[str, dict[str, Any]] = {
-    "USD": {"symbol": "$", "rate": 1.0},
-    "INR": {"symbol": "₹", "rate": 84.5},
-    "GBP": {"symbol": "£", "rate": 0.79},
-    "EUR": {"symbol": "€", "rate": 0.92},
-    "CAD": {"symbol": "CA$", "rate": 1.38},
-    "AUD": {"symbol": "A$", "rate": 1.54},
-    "JPY": {"symbol": "¥", "rate": 154.0},
-    "SGD": {"symbol": "S$", "rate": 1.35},
-    "AED": {"symbol": "AED ", "rate": 3.67},
-    "BRL": {"symbol": "R$", "rate": 5.85},
+    "USD": {"symbol": "$"},
+    "INR": {"symbol": "₹"},
+    "GBP": {"symbol": "£"},
+    "EUR": {"symbol": "€"},
+    "CAD": {"symbol": "CA$"},
+    "AUD": {"symbol": "A$"},
+    "JPY": {"symbol": "¥"},
+    "SGD": {"symbol": "S$"},
+    "AED": {"symbol": "AED "},
+    "BRL": {"symbol": "R$"},
 }
 
 REGION_CURRENCY: dict[str, str] = {
@@ -32,12 +34,12 @@ REGION_CURRENCY: dict[str, str] = {
 
 
 def _to_usd(amount: float, currency: str) -> float:
-    rate = CURRENCY_META.get(currency, {}).get("rate", 1.0)
+    rate = get_rate(currency)
     return round(amount / rate, 2) if rate else amount
 
 
 def _from_usd(amount_usd: float, currency: str) -> float:
-    rate = CURRENCY_META.get(currency, {}).get("rate", 1.0)
+    rate = get_rate(currency)
     val = amount_usd * rate
     if currency in ("INR", "JPY"):
         return float(round(val))
@@ -434,4 +436,77 @@ def get_market_trend(
         "end_price": end_price,
         "change_amount": change_amount,
         "change_pct": change_pct,
+    }
+
+
+def get_compare_data(
+    conn: sqlite3.Connection,
+    product_ids: list[int],
+    days: int = 30,
+    region: str = "US",
+) -> dict[str, Any]:
+    """Return side-by-side summaries and aligned daily best-price series for 2-3 products."""
+    region = region.upper() if region else "US"
+    target_currency = REGION_CURRENCY.get(region, "USD")
+    target_symbol = CURRENCY_META[target_currency]["symbol"]
+
+    items: list[dict[str, Any]] = []
+    dates_set: set[str] = set()
+    series_by_name: dict[str, dict[str, float]] = {}
+
+    for pid in product_ids[:3]:
+        row = conn.execute("SELECT * FROM products WHERE id = ?", (pid,)).fetchone()
+        if not row:
+            continue
+        summary = compute_product_summary(conn, row, region=region)
+        items.append(summary)
+
+        if region == "GLOBAL":
+            daily_rows = conn.execute(
+                """
+                SELECT ph.recorded_date, rl.currency, MIN(ph.price) AS min_p
+                FROM price_history ph
+                JOIN retailer_listings rl ON rl.id = ph.listing_id
+                WHERE rl.product_id = ?
+                GROUP BY ph.recorded_date, rl.currency
+                ORDER BY ph.recorded_date ASC
+                """,
+                (pid,),
+            ).fetchall()
+            day_map: dict[str, float] = {}
+            for r in daily_rows:
+                usd_p = _to_usd(float(r["min_p"]), r["currency"])
+                d = r["recorded_date"]
+                if d not in day_map or usd_p < day_map[d]:
+                    day_map[d] = usd_p
+        else:
+            daily_rows = conn.execute(
+                """
+                SELECT ph.recorded_date, MIN(ph.price) AS best_p
+                FROM price_history ph
+                JOIN retailer_listings rl ON rl.id = ph.listing_id
+                WHERE rl.product_id = ? AND rl.region = ?
+                GROUP BY ph.recorded_date
+                ORDER BY ph.recorded_date ASC
+                """,
+                (pid, region),
+            ).fetchall()
+            day_map = {r["recorded_date"]: float(r["best_p"]) for r in daily_rows}
+
+        dates_set.update(day_map.keys())
+        series_by_name[summary["name"]] = day_map
+
+    sorted_dates = sorted(dates_set)[-days:]
+    datasets = [
+        {"name": name, "prices": [d_map.get(d) for d in sorted_dates]}
+        for name, d_map in series_by_name.items()
+    ]
+
+    return {
+        "region": region,
+        "currency": target_currency,
+        "currency_symbol": target_symbol,
+        "products": items,
+        "dates": sorted_dates,
+        "datasets": datasets,
     }

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from datetime import date
 from typing import Optional
@@ -8,6 +9,9 @@ import httpx
 from bs4 import BeautifulSoup
 
 from app.database import get_conn
+from app.fx import refresh_fx_rates
+
+ASIN_RE = re.compile(r"/(?:dp|gp/product)/([A-Z0-9]{10})")
 
 HEADERS = {
     "User-Agent": (
@@ -63,6 +67,53 @@ def _extract_price_from_html(retailer: str, html: str) -> Optional[float]:
     return None
 
 
+async def _fetch_amazon_via_optional_api(url: str) -> Optional[float]:
+    """Use optional RAINFOREST_API_KEY or KEEPA_API_KEY if configured in env."""
+    asin_match = ASIN_RE.search(url)
+    if not asin_match:
+        return None
+    asin = asin_match.group(1)
+
+    rainforest_key = os.environ.get("RAINFOREST_API_KEY", "").strip()
+    if rainforest_key:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                r = await client.get(
+                    "https://api.rainforestapi.com/request",
+                    params={
+                        "api_key": rainforest_key,
+                        "type": "product",
+                        "amazon_domain": "amazon.com",
+                        "asin": asin,
+                    },
+                )
+                if r.status_code == 200:
+                    val = r.json().get("product", {}).get("buybox_winner", {}).get("price", {}).get("value")
+                    if isinstance(val, (int, float)) and val > 0:
+                        return round(float(val), 2)
+        except Exception:
+            pass
+
+    keepa_key = os.environ.get("KEEPA_API_KEY", "").strip()
+    if keepa_key:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                r = await client.get(
+                    "https://api.keepa.com/product",
+                    params={"key": keepa_key, "domain": 1, "asin": asin, "stats": 1},
+                )
+                if r.status_code == 200:
+                    products = r.json().get("products", [])
+                    if products:
+                        curr = products[0].get("stats", {}).get("current", [])
+                        if curr and curr[0] > 0:
+                            return round(curr[0] / 100.0, 2)
+        except Exception:
+            pass
+
+    return None
+
+
 async def fetch_listing_price(retailer: str, url: str) -> tuple[Optional[float], str]:
     """
     Attempt a live HTTP fetch of a retailer URL.
@@ -70,6 +121,11 @@ async def fetch_listing_price(retailer: str, url: str) -> tuple[Optional[float],
     """
     if not url or not url.startswith("http"):
         return None, "invalid_url"
+
+    if "amazon" in retailer.lower():
+        api_price = await _fetch_amazon_via_optional_api(url)
+        if api_price is not None:
+            return api_price, "live_api"
 
     try:
         async with httpx.AsyncClient(headers=HEADERS, timeout=8.0, follow_redirects=True) as client:
@@ -97,6 +153,7 @@ async def run_daily_price_check(product_id: Optional[int] = None) -> dict:
       (so daily continuity is maintained) and logs the fallback status transparently.
     """
     today_str = date.today().isoformat()
+    await refresh_fx_rates(force=True)
 
     with get_conn() as conn:
         if product_id is not None:

@@ -153,3 +153,21 @@ def test_regional_and_global_switching(client: TestClient):
         items = r.json()["products"]
         assert len(items) >= 12
         assert items[0]["currency"] == curr
+
+
+def test_fx_rates_and_compare(client: TestClient):
+    fx_res = client.get("/api/fx-rates")
+    assert fx_res.status_code == 200
+    fx = fx_res.json()
+    assert fx["base"] == "USD"
+    assert "INR" in fx["rates"] and "JPY" in fx["rates"]
+
+    products = client.get("/api/products").json()["products"]
+    ids = f"{products[0]['id']},{products[1]['id']}"
+    cmp_res = client.get(f"/api/compare?ids={ids}&days=30&region=IN")
+    assert cmp_res.status_code == 200
+    cmp_data = cmp_res.json()
+    assert cmp_data["currency"] == "INR"
+    assert len(cmp_data["products"]) == 2
+    assert len(cmp_data["datasets"]) == 2
+    assert len(cmp_data["dates"]) == 30
