@@ -45,12 +45,14 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS retailer_listings (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
-                retailer TEXT NOT NULL CHECK (retailer IN ('Amazon', 'Newegg', 'Best Buy', 'B&H')),
+                retailer TEXT NOT NULL,
+                region TEXT NOT NULL DEFAULT 'US',
+                currency TEXT NOT NULL DEFAULT 'USD',
                 url TEXT NOT NULL,
                 in_stock INTEGER NOT NULL DEFAULT 1,
                 last_status TEXT NOT NULL DEFAULT 'seeded',
                 last_checked TEXT,
-                UNIQUE(product_id, retailer)
+                UNIQUE(product_id, region, retailer)
             );
 
             CREATE TABLE IF NOT EXISTS price_history (
@@ -74,11 +76,15 @@ def init_db() -> None:
             """
         )
 
+        _migrate_retailer_listings(conn)
+
         count = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]
         if count == 0:
             _seed_initial_data(conn)
         else:
             _backfill_year_history(conn)
+
+        _seed_regional_listings(conn)
 
 
 def _seed_initial_data(conn: sqlite3.Connection) -> None:
@@ -372,3 +378,154 @@ def _backfill_year_history(conn: sqlite3.Connection) -> None:
             """,
             rows,
         )
+
+
+def _migrate_retailer_listings(conn: sqlite3.Connection) -> None:
+    """Upgrade existing US-only retailer_listings table to support multi-region listings."""
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(retailer_listings)").fetchall()]
+    if "region" in cols:
+        return
+
+    conn.execute("PRAGMA foreign_keys = OFF;")
+    conn.executescript(
+        """
+        CREATE TABLE retailer_listings_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+            retailer TEXT NOT NULL,
+            region TEXT NOT NULL DEFAULT 'US',
+            currency TEXT NOT NULL DEFAULT 'USD',
+            url TEXT NOT NULL,
+            in_stock INTEGER NOT NULL DEFAULT 1,
+            last_status TEXT NOT NULL DEFAULT 'seeded',
+            last_checked TEXT,
+            UNIQUE(product_id, region, retailer)
+        );
+        INSERT INTO retailer_listings_new (id, product_id, retailer, region, currency, url, in_stock, last_status, last_checked)
+        SELECT id, product_id, retailer, 'US', 'USD', url, in_stock, last_status, last_checked
+        FROM retailer_listings;
+        DROP TABLE retailer_listings;
+        ALTER TABLE retailer_listings_new RENAME TO retailer_listings;
+        """
+    )
+    conn.execute("PRAGMA foreign_keys = ON;")
+
+
+REGIONAL_RETAILERS = {
+    "IN": {
+        "currency": "INR",
+        "multiplier": 96.0,  # ~84.5 FX + ~14% GST/import variance
+        "retailers": [
+            ("Amazon.in", "https://www.amazon.in/s?k={q}"),
+            ("MDComputers", "https://mdcomputers.in/index.php?route=product/search&search={q}"),
+            ("Vedant", "https://www.vedantcomputers.com/index.php?route=product/search&search={q}"),
+            ("PrimeABGB", "https://www.primeabgb.com/?s={q}&post_type=product"),
+        ],
+    },
+    "UK": {
+        "currency": "GBP",
+        "multiplier": 0.88,  # FX + 20% VAT
+        "retailers": [
+            ("Amazon UK", "https://www.amazon.co.uk/s?k={q}"),
+            ("Scan UK", "https://www.scan.co.uk/search?q={q}"),
+            ("Overclockers UK", "https://www.overclockers.co.uk/search?sSearch={q}"),
+            ("Currys", "https://www.currys.co.uk/search?q={q}"),
+        ],
+    },
+    "EU": {
+        "currency": "EUR",
+        "multiplier": 1.02,  # FX + 19% VAT
+        "retailers": [
+            ("Amazon DE", "https://www.amazon.de/s?k={q}"),
+            ("Mindfactory", "https://www.mindfactory.de/search_result.php?search_query={q}"),
+            ("Alternate", "https://www.alternate.de/listing.xhtml?q={q}"),
+            ("Caseking", "https://www.caseking.de/search?sSearch={q}"),
+        ],
+    },
+    "CA": {
+        "currency": "CAD",
+        "multiplier": 1.40,
+        "retailers": [
+            ("Amazon CA", "https://www.amazon.ca/s?k={q}"),
+            ("Newegg CA", "https://www.newegg.ca/p/pl?d={q}"),
+            ("Canada Computers", "https://www.canadacomputers.com/search/results_details.php?language=en&keywords={q}"),
+            ("Memory Express", "https://www.memoryexpress.com/Search/Products?Search={q}"),
+        ],
+    },
+}
+
+
+def _seed_regional_listings(conn: sqlite3.Connection) -> None:
+    """Ensure every product has regional retailer listings (IN, UK, EU, CA) with 365d history."""
+    from urllib.parse import quote_plus
+
+    products = conn.execute("SELECT id, name, msrp FROM products").fetchall()
+    today = date.today()
+    rng = random.Random(2026)
+
+    for prod in products:
+        pid = prod["id"]
+        q = quote_plus(prod["name"].split("(")[0].strip())
+        # Use US latest avg or MSRP as anchor
+        us_avg_row = conn.execute(
+            """
+            SELECT AVG(ph.price) AS avg_p
+            FROM price_history ph
+            JOIN retailer_listings rl ON rl.id = ph.listing_id
+            WHERE rl.product_id = ? AND rl.region = 'US'
+            """,
+            (pid,),
+        ).fetchone()
+        anchor_usd = float(us_avg_row["avg_p"]) if us_avg_row and us_avg_row["avg_p"] else float(prod["msrp"])
+
+        for region, cfg in REGIONAL_RETAILERS.items():
+            existing = conn.execute(
+                "SELECT COUNT(*) FROM retailer_listings WHERE product_id = ? AND region = ?",
+                (pid, region),
+            ).fetchone()[0]
+            if existing > 0:
+                continue
+
+            currency = cfg["currency"]
+            mult = cfg["multiplier"]
+
+            for idx, (r_name, url_tpl) in enumerate(cfg["retailers"]):
+                url = url_tpl.format(q=q)
+                l_cur = conn.execute(
+                    """
+                    INSERT INTO retailer_listings (product_id, retailer, region, currency, url, in_stock, last_status, last_checked)
+                    VALUES (?, ?, ?, ?, ?, 1, 'seeded', datetime('now'))
+                    """,
+                    (pid, r_name, region, currency, url),
+                )
+                lid = l_cur.lastrowid
+
+                # Slight retailer spread
+                retailer_spread = 1.0 + (idx - 1) * 0.025 + rng.uniform(-0.02, 0.02)
+                base_local = anchor_usd * mult * retailer_spread
+                walk = 1.0 + rng.uniform(0.01, 0.12)
+                rows = []
+                for days_ago in range(364, -1, -1):
+                    day_str = (today - timedelta(days=days_ago)).isoformat()
+                    if days_ago == 0:
+                        factor = 1.0
+                    else:
+                        step = rng.uniform(-0.012, 0.011)
+                        pull = (1.03 - walk) * 0.03
+                        walk = max(0.85, min(1.25, walk + step + pull))
+                        factor = walk
+
+                    val = base_local * factor
+                    if currency == "INR":
+                        price = float(round(val / 10.0) * 10 - 1)  # e.g. ₹49,999
+                    else:
+                        price = round(round(val) - 0.01, 2)
+                    rows.append((lid, max(price, 10.0), day_str, "seeded"))
+
+                conn.executemany(
+                    """
+                    INSERT INTO price_history (listing_id, price, recorded_date, source)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    rows,
+                )

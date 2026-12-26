@@ -48,8 +48,14 @@ if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+RegionType = Literal["US", "IN", "UK", "EU", "CA", "GLOBAL"]
+CountryType = Literal["US", "IN", "UK", "EU", "CA"]
+REGION_CURRENCY_MAP = {"US": "USD", "IN": "INR", "UK": "GBP", "EU": "EUR", "CA": "CAD"}
+
+
 class RetailerInput(BaseModel):
-    retailer: Literal["Amazon", "Newegg", "Best Buy", "B&H"]
+    retailer: str = Field(..., min_length=2, max_length=60)
+    region: CountryType = "US"
     url: str
     price: float = Field(..., gt=0)
 
@@ -65,7 +71,8 @@ class ProductCreate(BaseModel):
 
 
 class ManualPriceUpdate(BaseModel):
-    retailer: Literal["Amazon", "Newegg", "Best Buy", "B&H"]
+    retailer: str = Field(..., min_length=2, max_length=60)
+    region: CountryType = "US"
     price: float = Field(..., gt=0)
     in_stock: bool = True
 
@@ -86,6 +93,7 @@ async def serve_index():
 @app.get("/api/products")
 def list_products(
     category: Optional[Literal["GPU", "RAM"]] = None,
+    region: RegionType = "US",
     search: Optional[str] = None,
     deals_only: bool = False,
     sort: Literal["deal_score", "price_asc", "price_desc", "value"] = "deal_score",
@@ -102,7 +110,7 @@ def list_products(
             params.extend([term, term, term])
 
         rows = conn.execute(query, params).fetchall()
-        items = [compute_product_summary(conn, row) for row in rows]
+        items = [compute_product_summary(conn, row, region=region) for row in rows]
 
     if deals_only:
         items = [i for i in items if i["deal_badge"] != "Fair Price"]
@@ -116,37 +124,49 @@ def list_products(
     elif sort == "value":
         items.sort(key=lambda x: x["price_per_gb"] or 1e9)
 
-    return {"products": items, "count": len(items)}
+    return {"products": items, "count": len(items), "region": region}
 
 
 @app.get("/api/deals")
-def get_top_deals(limit: int = Query(6, ge=1, le=20)):
+def get_top_deals(
+    limit: int = Query(6, ge=1, le=20),
+    category: Optional[Literal["GPU", "RAM"]] = None,
+    region: RegionType = "US",
+):
     with get_conn() as conn:
-        rows = conn.execute("SELECT * FROM products").fetchall()
-        items = [compute_product_summary(conn, row) for row in rows]
+        if category:
+            rows = conn.execute("SELECT * FROM products WHERE category = ?", (category,)).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM products").fetchall()
+        items = [compute_product_summary(conn, row, region=region) for row in rows]
 
     items.sort(key=lambda x: (x["deal_score"], x["pct_below_avg"]), reverse=True)
-    return {"deals": items[:limit]}
+    return {"deals": items[:limit], "region": region}
 
 
 @app.get("/api/market-trend")
 def market_trend(
     days: int = Query(30, ge=2, le=365),
     category: Optional[Literal["GPU", "RAM"]] = None,
+    region: RegionType = "US",
 ):
     with get_conn() as conn:
-        trend = get_market_trend(conn, days=days, category=category)
+        trend = get_market_trend(conn, days=days, category=category, region=region)
     return trend
 
 
 @app.get("/api/products/{product_id}")
-def get_product_detail(product_id: int, days: int = Query(30, ge=2, le=365)):
+def get_product_detail(
+    product_id: int,
+    days: int = Query(30, ge=2, le=365),
+    region: RegionType = "US",
+):
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Product not found")
-        summary = compute_product_summary(conn, row)
-        history = get_product_history(conn, product_id, days=days)
+        summary = compute_product_summary(conn, row, region=region)
+        history = get_product_history(conn, product_id, days=days, region=region)
     return {"product": summary, "history": history}
 
 
@@ -171,12 +191,13 @@ def create_product(payload: ProductCreate):
         product_id = cur.lastrowid
 
         for listing in payload.listings:
+            curr = REGION_CURRENCY_MAP.get(listing.region, "USD")
             l_cur = conn.execute(
                 """
-                INSERT INTO retailer_listings (product_id, retailer, url, in_stock, last_status, last_checked)
-                VALUES (?, ?, ?, 1, 'manual', datetime('now'))
+                INSERT INTO retailer_listings (product_id, retailer, region, currency, url, in_stock, last_status, last_checked)
+                VALUES (?, ?, ?, ?, ?, 1, 'manual', datetime('now'))
                 """,
-                (product_id, listing.retailer, listing.url.strip()),
+                (product_id, listing.retailer.strip(), listing.region, curr, listing.url.strip()),
             )
             conn.execute(
                 """
@@ -187,7 +208,7 @@ def create_product(payload: ProductCreate):
             )
 
         row = conn.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
-        summary = compute_product_summary(conn, row)
+        summary = compute_product_summary(conn, row, region=payload.listings[0].region)
 
     return {"product": summary}
 
@@ -208,9 +229,9 @@ def update_manual_price(product_id: int, payload: ManualPriceUpdate):
         listing = conn.execute(
             """
             SELECT id FROM retailer_listings
-            WHERE product_id = ? AND retailer = ?
+            WHERE product_id = ? AND retailer = ? AND region = ?
             """,
-            (product_id, payload.retailer),
+            (product_id, payload.retailer, payload.region),
         ).fetchone()
 
         if not listing:
@@ -237,7 +258,7 @@ def update_manual_price(product_id: int, payload: ManualPriceUpdate):
             (listing["id"], round(payload.price, 2), today_str),
         )
         row = conn.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
-        summary = compute_product_summary(conn, row)
+        summary = compute_product_summary(conn, row, region=payload.region)
 
     return {"product": summary}
 

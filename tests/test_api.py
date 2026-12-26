@@ -126,3 +126,23 @@ def test_status_endpoint(client: TestClient):
     data = res.json()
     assert data["products"] >= 12
     assert data["listings"] >= 48
+
+
+def test_regional_and_global_switching(client: TestClient):
+    in_res = client.get("/api/products?region=IN&category=GPU")
+    assert in_res.status_code == 200
+    in_items = in_res.json()["products"]
+    assert len(in_items) >= 7
+    assert in_items[0]["currency"] == "INR"
+    assert in_items[0]["currency_symbol"] == "₹"
+    assert all(p["category"] == "GPU" for p in in_items)
+
+    gl_res = client.get("/api/products?region=GLOBAL&category=RAM")
+    assert gl_res.status_code == 200
+    gl_items = gl_res.json()["products"]
+    assert gl_items[0]["currency"] == "USD"
+    assert len(gl_items[0]["retailers"]) >= 16
+
+    deals_ram = client.get("/api/deals?region=IN&category=RAM&limit=4")
+    assert deals_ram.status_code == 200
+    assert all(d["category"] == "RAM" and d["currency"] == "INR" for d in deals_ram.json()["deals"])

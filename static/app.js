@@ -1,10 +1,12 @@
+const savedRegion = localStorage.getItem("sp_region") || "US";
+
 const state = {
   category: "",
+  region: savedRegion,
   search: "",
   dealsOnly: false,
   sort: "deal_score",
   marketDays: 30,
-  marketCategory: "",
   marketLabel: "1M",
   modalProductId: null,
   modalDays: 30,
@@ -12,12 +14,23 @@ const state = {
   marketChartInstance: null,
 };
 
-const RETAILER_COLORS = {
-  Amazon: "#f59e0b",
-  Newegg: "#3b82f6",
-  "Best Buy": "#06b6d4",
-  "B&H": "#10b981",
+const REGION_META = {
+  US: { label: "United States", currency: "USD", symbol: "$" },
+  IN: { label: "India", currency: "INR", symbol: "₹" },
+  UK: { label: "United Kingdom", currency: "GBP", symbol: "£" },
+  EU: { label: "Europe", currency: "EUR", symbol: "€" },
+  CA: { label: "Canada", currency: "CAD", symbol: "CA$" },
+  GLOBAL: { label: "Global (All Regions)", currency: "USD", symbol: "$" },
 };
+
+const RETAILER_COLORS = [
+  "#f59e0b",
+  "#3b82f6",
+  "#06b6d4",
+  "#10b981",
+  "#a855f7",
+  "#ec4899",
+];
 
 const RANGE_LABELS = {
   2: "Today (vs. Yesterday)",
@@ -26,10 +39,17 @@ const RANGE_LABELS = {
   365: "Past 1 Year",
 };
 
-const fmtUSD = (val) =>
-  val === null || val === undefined
-    ? "—"
-    : `$${Number(val).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+function fmtPrice(val, currency = null) {
+  if (val === null || val === undefined) return "—";
+  const curr = currency || (REGION_META[state.region] || REGION_META.US).currency;
+  const sym =
+    curr === "INR" ? "₹" : curr === "GBP" ? "£" : curr === "EUR" ? "€" : curr === "CAD" ? "CA$" : "$";
+  const decimals = curr === "INR" ? 0 : 2;
+  return `${sym}${Number(val).toLocaleString("en-US", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  })}`;
+}
 
 function badgeClass(badge) {
   if (badge === "All-Time Low") return "badge-atl";
@@ -38,17 +58,17 @@ function badgeClass(badge) {
   return "badge-fair";
 }
 
-function formatChange(amount, pct) {
+function formatChange(amount, pct, currency = null) {
   if (amount === undefined || amount === null || Math.abs(amount) < 0.01) {
     return { text: "— 0.0%", cls: "change-flat", color: "#9ca3af" };
   }
   const isDown = amount < 0;
   const arrow = isDown ? "▼" : "▲";
   const sign = isDown ? "-" : "+";
-  const absAmt = Math.abs(amount).toFixed(2);
+  const absAmt = fmtPrice(Math.abs(amount), currency);
   const absPct = Math.abs(pct).toFixed(1);
   return {
-    text: `${arrow} ${sign}$${absAmt} (${sign}${absPct}%)`,
+    text: `${arrow} ${sign}${absAmt} (${sign}${absPct}%)`,
     cls: isDown ? "change-down" : "change-up",
     color: isDown ? "#10b981" : "#ef4444",
   };
@@ -90,10 +110,32 @@ async function fetchJSON(url, options = {}) {
   return res.json();
 }
 
+function syncCategoryUI() {
+  document.querySelectorAll("#topModeSwitcher .mode-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.mode === state.category);
+  });
+  document.querySelectorAll(".tabs .tab").forEach((tab) => {
+    tab.classList.toggle("active", tab.dataset.category === state.category);
+  });
+
+  const reg = REGION_META[state.region] || REGION_META.US;
+  const catText = state.category ? `${state.category}s` : "GPU & RAM";
+  document.getElementById("headerSubtitle").textContent =
+    `Daily ${catText} Price Tracker • ${reg.label} (${reg.currency})`;
+}
+
 async function loadStatus() {
   const data = await fetchJSON("/api/status");
-  document.getElementById("kpiTotal").textContent = data.products;
-  document.getElementById("kpiSplit").textContent = `${data.gpus} GPUs • ${data.ram_kits} RAM Kits`;
+  if (state.category === "GPU") {
+    document.getElementById("kpiTotal").textContent = data.gpus;
+    document.getElementById("kpiSplit").textContent = "Tracked GPUs";
+  } else if (state.category === "RAM") {
+    document.getElementById("kpiTotal").textContent = data.ram_kits;
+    document.getElementById("kpiSplit").textContent = "Tracked RAM Kits";
+  } else {
+    document.getElementById("kpiTotal").textContent = data.products;
+    document.getElementById("kpiSplit").textContent = `${data.gpus} GPUs • ${data.ram_kits} RAM Kits`;
+  }
   document.getElementById("kpiListings").textContent = data.listings;
   if (data.recent_logs && data.recent_logs.length > 0) {
     const latest = data.recent_logs[0];
@@ -102,18 +144,22 @@ async function loadStatus() {
 }
 
 async function loadMarketTrend() {
-  const params = new URLSearchParams({ days: String(state.marketDays) });
-  if (state.marketCategory) params.set("category", state.marketCategory);
+  const params = new URLSearchParams({
+    days: String(state.marketDays),
+    region: state.region,
+  });
+  if (state.category) params.set("category", state.category);
 
   const data = await fetchJSON(`/api/market-trend?${params.toString()}`);
-  document.getElementById("marketCategoryLabel").textContent = state.marketCategory
-    ? `${state.marketCategory} Index`
-    : "All Hardware";
-  document.getElementById("marketIndexPrice").textContent = fmtUSD(data.end_price);
+  const reg = REGION_META[state.region] || REGION_META.US;
+  const catLabel = state.category ? `${state.category} Index` : "All Hardware";
+
+  document.getElementById("marketCategoryLabel").textContent = `${catLabel} • ${reg.label}`;
+  document.getElementById("marketIndexPrice").textContent = fmtPrice(data.end_price, data.currency);
   document.getElementById("marketRangeLabel").textContent = RANGE_LABELS[state.marketDays] || "";
   document.getElementById("tableTrendLabel").textContent = state.marketLabel;
 
-  const chg = formatChange(data.change_amount, data.change_pct);
+  const chg = formatChange(data.change_amount, data.change_pct, data.currency);
   const badge = document.getElementById("marketChangeBadge");
   badge.textContent = chg.text;
   badge.className = `change-pill ${chg.cls}`;
@@ -132,7 +178,7 @@ async function loadMarketTrend() {
       labels: data.dates,
       datasets: [
         {
-          label: "Avg Best Price (USD)",
+          label: `Avg Best Price (${data.currency})`,
           data: data.prices,
           borderColor: lineColor,
           backgroundColor: grad,
@@ -152,7 +198,7 @@ async function loadMarketTrend() {
         legend: { display: false },
         tooltip: {
           callbacks: {
-            label: (c) => `Index Avg: ${fmtUSD(c.parsed.y)}`,
+            label: (c) => `Index Avg: ${fmtPrice(c.parsed.y, data.currency)}`,
           },
         },
       },
@@ -162,7 +208,10 @@ async function loadMarketTrend() {
           grid: { color: "rgba(255,255,255,0.04)" },
         },
         y: {
-          ticks: { color: "#9ca3af", callback: (v) => `$${v}` },
+          ticks: {
+            color: "#9ca3af",
+            callback: (v) => `${data.currency_symbol}${Number(v).toLocaleString()}`,
+          },
           grid: { color: "rgba(255,255,255,0.06)" },
         },
       },
@@ -171,7 +220,10 @@ async function loadMarketTrend() {
 }
 
 async function loadTopDeals() {
-  const data = await fetchJSON("/api/deals?limit=4");
+  const params = new URLSearchParams({ limit: "4", region: state.region });
+  if (state.category) params.set("category", state.category);
+
+  const data = await fetchJSON(`/api/deals?${params.toString()}`);
   const grid = document.getElementById("topDealsGrid");
   grid.innerHTML = "";
 
@@ -196,8 +248,8 @@ async function loadTopDeals() {
       <p class="deal-specs">${item.specs}</p>
       <div class="deal-price-row">
         <div>
-          <span class="price-big">${fmtUSD(item.best_price)}</span>
-          <span class="price-strike">${fmtUSD(item.msrp)}</span>
+          <span class="price-big">${fmtPrice(item.best_price, item.currency)}</span>
+          <span class="price-strike">${fmtPrice(item.msrp, item.currency)}</span>
           <div class="deal-specs">${diffText} • on <strong>${item.best_retailer || "—"}</strong></div>
         </div>
         <a href="${item.best_url || "#"}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" onclick="event.stopPropagation()">
@@ -217,18 +269,17 @@ function getChangeKeyForDays(days) {
 }
 
 async function loadProducts() {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ region: state.region, sort: state.sort });
   if (state.category) params.set("category", state.category);
   if (state.search) params.set("search", state.search);
   if (state.dealsOnly) params.set("deals_only", "true");
-  params.set("sort", state.sort);
 
   const data = await fetchJSON(`/api/products?${params.toString()}`);
   const tbody = document.getElementById("catalogBody");
   tbody.innerHTML = "";
 
   const activeDeals = data.products.filter((p) => p.deal_badge !== "Fair Price").length;
-  if (!state.category && !state.search && !state.dealsOnly) {
+  if (!state.search && !state.dealsOnly) {
     document.getElementById("kpiDeals").textContent = activeDeals;
   }
 
@@ -241,7 +292,7 @@ async function loadProducts() {
 
   data.products.forEach((p) => {
     const chgObj = (p.changes && p.changes[changeKey]) || { amount: 0, pct: 0 };
-    const chg = formatChange(chgObj.amount, chgObj.pct);
+    const chg = formatChange(chgObj.amount, chgObj.pct, p.currency);
     const spark = buildSparklineSVG(p.sparkline || [], chg.color);
 
     const tr = document.createElement("tr");
@@ -250,7 +301,7 @@ async function loadProducts() {
         <div class="prod-name" data-id="${p.id}">${p.name}</div>
         <div class="prod-specs"><span class="badge badge-cat">${p.category}</span> ${p.specs}</div>
       </td>
-      <td><strong>${fmtUSD(p.best_price)}</strong></td>
+      <td><strong>${fmtPrice(p.best_price, p.currency)}</strong></td>
       <td>
         <div class="sparkline-cell">
           ${spark}
@@ -259,11 +310,11 @@ async function loadProducts() {
       </td>
       <td>${p.best_retailer || "—"}</td>
       <td>
-        <div>${fmtUSD(p.avg_30d)}</div>
-        <div class="prod-specs">MSRP ${fmtUSD(p.msrp)}</div>
+        <div>${fmtPrice(p.avg_30d, p.currency)}</div>
+        <div class="prod-specs">MSRP ${fmtPrice(p.msrp, p.currency)}</div>
       </td>
-      <td>${fmtUSD(p.all_time_low)}</td>
-      <td>$${p.price_per_gb ?? "—"}/GB</td>
+      <td>${fmtPrice(p.all_time_low, p.currency)}</td>
+      <td>${p.price_per_gb !== null ? `${fmtPrice(p.price_per_gb, p.currency)}/GB` : "—"}</td>
       <td><span class="badge ${badgeClass(p.deal_badge)}">${p.deal_badge}</span></td>
       <td>
         <div class="actions-cell">
@@ -298,26 +349,26 @@ async function openDetailModal(productId, days = state.modalDays) {
     btn.classList.toggle("active", Number(btn.dataset.days) === days);
   });
 
-  const data = await fetchJSON(`/api/products/${productId}?days=${days}`);
+  const data = await fetchJSON(`/api/products/${productId}?days=${days}&region=${state.region}`);
   const p = data.product;
   const history = data.history;
 
   document.getElementById("detailCategory").textContent = p.category;
   document.getElementById("detailTitle").textContent = p.name;
-  document.getElementById("detailSpecs").textContent = p.specs;
+  document.getElementById("detailSpecs").textContent = `${p.specs} • ${(REGION_META[state.region] || REGION_META.US).label}`;
 
   const chgKey = getChangeKeyForDays(days);
   const chgObj = (p.changes && p.changes[chgKey]) || { amount: 0, pct: 0 };
-  const chg = formatChange(chgObj.amount, chgObj.pct);
+  const chg = formatChange(chgObj.amount, chgObj.pct, p.currency);
   const detailChgBadge = document.getElementById("detailChangeBadge");
   detailChgBadge.textContent = `${chg.text} (${RANGE_LABELS[days] || ""})`;
   detailChgBadge.className = `change-pill ${chg.cls}`;
 
   document.getElementById("detailMetrics").innerHTML = `
-    <div class="metric-box"><span>Best Price</span><strong class="accent-green">${fmtUSD(p.best_price)}</strong></div>
-    <div class="metric-box"><span>30-Day Avg</span><strong>${fmtUSD(p.avg_30d)}</strong></div>
-    <div class="metric-box"><span>All-Time Low</span><strong>${fmtUSD(p.all_time_low)}</strong></div>
-    <div class="metric-box"><span>MSRP</span><strong>${fmtUSD(p.msrp)}</strong></div>
+    <div class="metric-box"><span>Best Price</span><strong class="accent-green">${fmtPrice(p.best_price, p.currency)}</strong></div>
+    <div class="metric-box"><span>30-Day Avg</span><strong>${fmtPrice(p.avg_30d, p.currency)}</strong></div>
+    <div class="metric-box"><span>All-Time Low</span><strong>${fmtPrice(p.all_time_low, p.currency)}</strong></div>
+    <div class="metric-box"><span>MSRP</span><strong>${fmtPrice(p.msrp, p.currency)}</strong></div>
     <div class="metric-box"><span>Deal Score</span><strong>${p.deal_score}/100</strong></div>
   `;
 
@@ -328,10 +379,10 @@ async function openDetailModal(productId, days = state.modalDays) {
     type: "line",
     data: {
       labels: history.dates,
-      datasets: history.datasets.map((ds) => ({
+      datasets: history.datasets.map((ds, idx) => ({
         label: ds.retailer,
         data: ds.prices,
-        borderColor: RETAILER_COLORS[ds.retailer] || "#9ca3af",
+        borderColor: RETAILER_COLORS[idx % RETAILER_COLORS.length],
         backgroundColor: "transparent",
         borderWidth: 2,
         tension: 0.25,
@@ -352,7 +403,7 @@ async function openDetailModal(productId, days = state.modalDays) {
         y: {
           ticks: {
             color: "#9ca3af",
-            callback: (v) => `$${v}`,
+            callback: (v) => `${history.currency_symbol}${Number(v).toLocaleString()}`,
           },
           grid: { color: "rgba(255,255,255,0.07)" },
         },
@@ -363,16 +414,20 @@ async function openDetailModal(productId, days = state.modalDays) {
   const list = document.getElementById("retailerList");
   list.innerHTML = "";
   p.retailers.forEach((r) => {
+    const localNote =
+      state.region === "GLOBAL" && r.local_currency !== "USD"
+        ? ` (${fmtPrice(r.local_price, r.local_currency)} local)`
+        : "";
     const row = document.createElement("div");
     row.className = "retailer-row";
     row.innerHTML = `
       <div class="retailer-meta">
-        <strong>${r.retailer} — ${fmtUSD(r.current_price)}</strong>
-        <span class="retailer-status">Status: ${r.last_status} • Low: ${fmtUSD(r.all_time_low)}</span>
+        <strong>${r.retailer} — ${fmtPrice(r.current_price, p.currency)}${localNote}</strong>
+        <span class="retailer-status">Status: ${r.last_status} • Low: ${fmtPrice(r.all_time_low, p.currency)}</span>
       </div>
       <div class="retailer-actions">
-        <input type="number" step="0.01" class="input inline-price-input" value="${r.current_price ?? ""}" aria-label="Update ${r.retailer} price" />
-        <button class="btn btn-secondary btn-sm save-price-btn">Update</button>
+        <input type="number" step="0.01" class="input inline-price-input" value="${r.local_price ?? ""}" aria-label="Update ${r.retailer} local price" />
+        <button class="btn btn-secondary btn-sm save-price-btn">Update (${r.local_currency})</button>
         <a href="${r.url}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Open ↗</a>
       </div>
     `;
@@ -383,9 +438,14 @@ async function openDetailModal(productId, days = state.modalDays) {
       await fetchJSON(`/api/products/${p.id}/price`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ retailer: r.retailer, price: val, in_stock: true }),
+        body: JSON.stringify({
+          retailer: r.raw_retailer,
+          region: r.region,
+          price: val,
+          in_stock: true,
+        }),
       });
-      showBanner(`Updated ${r.retailer} price for ${p.name} to ${fmtUSD(val)}.`);
+      showBanner(`Updated ${r.retailer} price for ${p.name}.`);
       await openDetailModal(p.id, state.modalDays);
       await refreshAllViews();
     });
@@ -397,19 +457,28 @@ async function openDetailModal(productId, days = state.modalDays) {
 }
 
 async function refreshAllViews() {
+  syncCategoryUI();
   await Promise.all([loadStatus(), loadMarketTrend(), loadTopDeals(), loadProducts()]);
 }
 
-// Market Trend Controls
-document.querySelectorAll("#marketCatGroup .pill").forEach((btn) => {
+// Top-level GPU / RAM Mode Switcher (switches entire UI)
+document.querySelectorAll("#topModeSwitcher .mode-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll("#marketCatGroup .pill").forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
-    state.marketCategory = btn.dataset.mcat;
-    loadMarketTrend();
+    state.category = btn.dataset.mode;
+    refreshAllViews();
   });
 });
 
+// Country / Global Selector
+const regionSelect = document.getElementById("regionSelect");
+regionSelect.value = state.region;
+regionSelect.addEventListener("change", (e) => {
+  state.region = e.target.value;
+  localStorage.setItem("sp_region", state.region);
+  refreshAllViews();
+});
+
+// Market Timeframe Controls
 document.querySelectorAll("#marketTimeGroup .pill").forEach((btn) => {
   btn.addEventListener("click", () => {
     document.querySelectorAll("#marketTimeGroup .pill").forEach((b) => b.classList.remove("active"));
@@ -429,13 +498,11 @@ document.querySelectorAll("#modalTimeGroup .pill").forEach((btn) => {
   });
 });
 
-// Catalog Controls
+// Catalog Tabs (kept in sync with top mode switcher)
 document.querySelectorAll(".tab").forEach((tab) => {
   tab.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
-    tab.classList.add("active");
     state.category = tab.dataset.category;
-    loadProducts();
+    refreshAllViews();
   });
 });
 
@@ -496,6 +563,7 @@ document.getElementById("addProductForm").addEventListener("submit", async (e) =
     listings: [
       {
         retailer: fd.get("retailer"),
+        region: fd.get("region"),
         url: fd.get("url"),
         price: Number(fd.get("price")),
       },
