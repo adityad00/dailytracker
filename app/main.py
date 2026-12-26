@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, PlainTextResponse, Response
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -21,6 +21,7 @@ from app.deals import (
 )
 from app.fetcher import run_daily_price_check
 from app.fx import get_fx_snapshot, refresh_fx_rates
+from app.seo import CATEGORY_PAGES, PageMeta, category_page, home_page, product_page, public_url, render_page
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -103,35 +104,21 @@ def health_check():
     return {"status": "ok"}
 
 
-def _public_base_url(request: Request) -> str:
-    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
-    host = request.headers.get("x-forwarded-host", request.url.netloc)
-    return f"{proto}://{host}".rstrip("/")
-
-
 @app.get("/robots.txt", response_class=PlainTextResponse)
-def robots_txt(request: Request):
-    base = _public_base_url(request)
-    return f"User-agent: *\nAllow: /\nSitemap: {base}/sitemap.xml\n"
+def robots_txt():
+    return f"User-agent: *\nAllow: /\nSitemap: {public_url('sitemap.xml')}\n"
 
 
 @app.get("/sitemap.xml")
-def sitemap_xml(request: Request):
-    base = _public_base_url(request)
-    today_str = date.today().isoformat()
-    urls = [
-        f"{base}/",
-        f"{base}/?category=GPU",
-        f"{base}/?category=RAM",
-    ]
+def sitemap_xml():
+    # Every address here must equal the canonical address that page declares.
+    urls = [home_page().canonical]
+    urls.extend(category_page(category).canonical for category in CATEGORY_PAGES)
     with get_conn() as conn:
-        for row in conn.execute("SELECT id FROM products ORDER BY id").fetchall():
-            urls.append(f"{base}/?product={row['id']}")
+        for row in conn.execute("SELECT id, name, specs FROM products ORDER BY id").fetchall():
+            urls.append(product_page(row["id"], row["name"], row["specs"]).canonical)
 
-    items_xml = "\n".join(
-        f"  <url><loc>{u}</loc><lastmod>{today_str}</lastmod><changefreq>daily</changefreq></url>"
-        for u in urls
-    )
+    items_xml = "\n".join(f"  <url><loc>{u}</loc></url>" for u in urls)
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
@@ -141,12 +128,34 @@ def sitemap_xml(request: Request):
     return Response(content=xml, media_type="application/xml")
 
 
-@app.get("/")
-async def serve_index():
+def _page_meta(request: Request) -> PageMeta:
+    """Pick the title and canonical address for the product or category in the query."""
+    product = request.query_params.get("product")
+    if product:
+        # Ten digits is far above any real id and still fits SQLite's integer type.
+        if product.isascii() and product.isdigit() and len(product) <= 10:
+            with get_conn() as conn:
+                row = conn.execute(
+                    "SELECT id, name, specs FROM products WHERE id = ?", (int(product),)
+                ).fetchone()
+            if row:
+                return product_page(row["id"], row["name"], row["specs"])
+        return home_page(found=False)
+
+    category = request.query_params.get("category", "").upper()
+    if category in CATEGORY_PAGES:
+        return category_page(category)
+    return home_page()
+
+
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_index(request: Request):
     index_path = STATIC_DIR / "index.html"
     if not index_path.exists():
         return {"message": "SiliconPulse API is running. Frontend not found."}
-    return FileResponse(index_path)
+    meta = _page_meta(request)
+    page = render_page(index_path.read_text(encoding="utf-8"), meta)
+    return HTMLResponse(page, status_code=200 if meta.found else 404)
 
 
 @app.get("/api/products")

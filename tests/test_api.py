@@ -231,3 +231,90 @@ def test_subfilters_for_gpu_ram_ssd(client: TestClient):
     assert amd.status_code == 200
     assert len(amd.json()["products"]) >= 2
     assert all(p["capacity_gb"] >= 16 for p in amd.json()["products"])
+
+
+def _head(html: str) -> dict:
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html, "html.parser")
+    canonicals = [el["href"] for el in soup.select('link[rel="canonical"]')]
+    assert len(soup.select("head title")) == 1
+    return {
+        "title": soup.title.get_text(),
+        "canonicals": canonicals,
+        "og_url": [el["content"] for el in soup.select('meta[property="og:url"]')],
+        "robots": [el["content"] for el in soup.select('meta[name="robots"]')],
+    }
+
+
+def test_every_sitemap_address_has_its_own_title_and_canonical(client: TestClient):
+    from bs4 import BeautifulSoup
+
+    xml = client.get("/sitemap.xml", headers={"x-forwarded-host": "evil.example"}).text
+    addresses = [loc.get_text() for loc in BeautifulSoup(xml, "html.parser").find_all("loc")]
+    assert "https://deals.pixelbugle.com/?category=SSD" in addresses
+    assert len(addresses) == len(set(addresses))
+
+    titles = set()
+    for address in addresses:
+        assert address.startswith("https://deals.pixelbugle.com/")
+        res = client.get(address.removeprefix("https://deals.pixelbugle.com"))
+        assert res.status_code == 200
+        head = _head(res.text)
+        assert head["canonicals"] == [address]
+        assert head["og_url"] == [address]
+        assert head["robots"] == []
+        titles.add(head["title"])
+    assert len(titles) == len(addresses)
+
+
+@pytest.mark.parametrize(
+    ("query", "canonical"),
+    [
+        ("?region=IN", "/"),
+        ("?category=gpu&region=UK", "/?category=GPU"),
+        ("?category=CPU", "/"),
+        ("?product=1&region=IN&category=RAM", "/?product=1"),
+    ],
+)
+def test_extra_parameters_share_one_canonical(client: TestClient, query: str, canonical: str):
+    head = _head(client.get(f"/{query}").text)
+    assert head["canonicals"] == [f"https://deals.pixelbugle.com{canonical}"]
+
+
+@pytest.mark.parametrize("product", ["999999", "abc", "-1", "9" * 40, "\u0661"])
+def test_unknown_product_is_not_indexed(client: TestClient, product: str):
+    res = client.get("/", params={"product": product})
+    assert res.status_code == 404
+    head = _head(res.text)
+    assert head["robots"] == ["noindex"]
+    assert head["canonicals"] == []
+
+
+def test_product_name_is_escaped_in_the_head(client: TestClient):
+    name = '</title><script>alert("x")</script>'
+    created = client.post(
+        "/api/products",
+        json={
+            "name": name,
+            "brand": "Test",
+            "category": "GPU",
+            "specs": "16GB",
+            "capacity_gb": 16,
+            "msrp": 100,
+            "listings": [{"retailer": "Amazon", "url": "https://example.com", "price": 90}],
+        },
+    ).json()["product"]
+    html = client.get(f"/?product={created['id']}").text
+    assert "<script>alert(" not in html
+    assert _head(html)["title"].startswith(name)
+
+
+def test_home_answers_head_and_script_titles_match(client: TestClient):
+    assert client.head("/").status_code == 200
+
+    from app.seo import CATEGORY_PAGES, HOME_TITLE
+
+    script = Path("static/app.js").read_text(encoding="utf-8")
+    for title in [HOME_TITLE, *(page[0] for page in CATEGORY_PAGES.values())]:
+        assert f'"{title}"' in script

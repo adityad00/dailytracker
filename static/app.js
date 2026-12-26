@@ -15,7 +15,9 @@ const state = {
   sort: "deal_score",
   marketDays: 30,
   marketLabel: "1M",
-  modalProductId: null,
+  // Set from the address, so the first refresh keeps a shared ?product= link intact.
+  modalProductId: paramProduct > 0 ? paramProduct : null,
+  modalProductName: "",
   modalDays: 30,
   compareIds: [],
   compareDays: 30,
@@ -625,6 +627,8 @@ async function openDetailModal(productId, days = state.modalDays) {
 
   document.getElementById("detailCategory").textContent = p.category;
   document.getElementById("detailTitle").textContent = p.name;
+  state.modalProductName = p.name;
+  syncUrlParams();
   document.getElementById("detailSpecs").textContent = `${p.specs} • ${(REGION_META[state.region] || REGION_META.US).label}`;
 
   const chgKey = getChangeKeyForDays(days);
@@ -841,6 +845,7 @@ document.getElementById("addProductBtn").addEventListener("click", () => {
 document.querySelectorAll("[data-close]").forEach((el) => {
   el.addEventListener("click", () => {
     document.getElementById(el.dataset.close).classList.add("hidden");
+    if (el.dataset.close === "detailModal") clearOpenProduct();
   });
 });
 
@@ -1067,14 +1072,45 @@ document.getElementById("shareProductBtn").addEventListener("click", async () =>
   }
 });
 
+// Keep these titles equal to app/seo.py, which writes them into the first page load.
+const PAGE_TITLES = {
+  "": "GPU, RAM & SSD Price Tracker and Deals | SiliconPulse",
+  GPU: "Graphics Card (GPU) Prices and Deals | SiliconPulse",
+  RAM: "RAM Prices and Deals: DDR5, DDR4, DDR3 | SiliconPulse",
+  SSD: "SSD and Hard Drive Prices and Deals | SiliconPulse",
+};
+
+function syncPageMeta() {
+  // Until the product has loaded, the server's title and canonical are already right.
+  if (state.modalProductId && !state.modalProductName) return;
+  const canonical = document.querySelector('link[rel="canonical"]');
+  let query = "";
+  if (state.modalProductId) {
+    document.title = `${state.modalProductName}: Price History and Deals | SiliconPulse`;
+    query = `?product=${state.modalProductId}`;
+  } else {
+    document.title = PAGE_TITLES[state.category];
+    if (state.category) query = `?category=${state.category}`;
+  }
+  if (canonical) canonical.href = `${new URL(canonical.href).origin}/${query}`;
+}
+
+function clearOpenProduct() {
+  state.modalProductId = null;
+  state.modalProductName = "";
+  syncUrlParams();
+}
+
 // Sync URL query params cleanly without reloading
 function syncUrlParams() {
   const p = new URLSearchParams();
   if (state.region && state.region !== "US") p.set("region", state.region);
   if (state.category) p.set("category", state.category);
+  if (state.modalProductId) p.set("product", String(state.modalProductId));
   const qs = p.toString();
   const next = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
   window.history.replaceState({}, "", next);
+  syncPageMeta();
 }
 
 const _origRefresh = refreshAllViews;
@@ -1151,9 +1187,11 @@ async function openAlertsModal(prefillProductId = null, prefillPrice = null) {
 document.getElementById("alertsBtn").addEventListener("click", () => openAlertsModal());
 document.getElementById("detailAlertBtn").addEventListener("click", async () => {
   if (!state.modalProductId) return;
-  const data = await fetchJSON(`/api/products/${state.modalProductId}?region=${state.region}`);
+  const productId = state.modalProductId;
+  const data = await fetchJSON(`/api/products/${productId}?region=${state.region}`);
   document.getElementById("detailModal").classList.add("hidden");
-  openAlertsModal(state.modalProductId, data.product.best_price);
+  clearOpenProduct();
+  openAlertsModal(productId, data.product.best_price);
 });
 
 document.getElementById("alertChannelSelect").addEventListener("change", (e) => {
@@ -1234,6 +1272,11 @@ document.getElementById("checkAlertsBtn").addEventListener("click", async () => 
 refreshAllViews().then(async () => {
   await loadAlerts();
   if (paramProduct > 0) {
-    openDetailModal(paramProduct);
+    try {
+      await openDetailModal(paramProduct);
+    } catch (err) {
+      clearOpenProduct();
+      showBanner(`Could not open that product: ${err.message}`);
+    }
   }
 });
