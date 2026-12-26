@@ -73,6 +73,33 @@ def init_db() -> None:
                 fallback_used INTEGER NOT NULL DEFAULT 0,
                 notes TEXT DEFAULT ''
             );
+
+            CREATE TABLE IF NOT EXISTS price_alerts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+                region TEXT NOT NULL DEFAULT 'US',
+                target_price REAL NOT NULL,
+                currency TEXT NOT NULL DEFAULT 'USD',
+                channel TEXT NOT NULL CHECK (channel IN ('in_app', 'discord', 'telegram', 'email')),
+                destination TEXT NOT NULL DEFAULT '',
+                active INTEGER NOT NULL DEFAULT 1,
+                last_triggered_at TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS alert_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                alert_id INTEGER NOT NULL REFERENCES price_alerts(id) ON DELETE CASCADE,
+                product_name TEXT NOT NULL,
+                region TEXT NOT NULL,
+                currency TEXT NOT NULL,
+                triggered_price REAL NOT NULL,
+                target_price REAL NOT NULL,
+                retailer TEXT NOT NULL,
+                channel TEXT NOT NULL,
+                delivery_status TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
             """
         )
 

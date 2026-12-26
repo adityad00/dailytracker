@@ -8,10 +8,26 @@ from typing import Optional
 import httpx
 from bs4 import BeautifulSoup
 
+from urllib.parse import urlparse
+
+from app.alerts import check_and_trigger_alerts
 from app.database import get_conn
 from app.fx import refresh_fx_rates
 
 ASIN_RE = re.compile(r"/(?:dp|gp/product)/([A-Z0-9]{10})")
+
+KEEPA_DOMAIN_MAP = {
+    "amazon.com": 1,
+    "amazon.co.uk": 2,
+    "amazon.de": 3,
+    "amazon.co.jp": 5,
+    "amazon.ca": 6,
+    "amazon.in": 10,
+    "amazon.com.au": 11,
+    "amazon.com.br": 12,
+    "amazon.sg": 14,
+    "amazon.ae": 15,
+}
 
 HEADERS = {
     "User-Agent": (
@@ -73,6 +89,9 @@ async def _fetch_amazon_via_optional_api(url: str) -> Optional[float]:
     if not asin_match:
         return None
     asin = asin_match.group(1)
+    host = urlparse(url).netloc.lower().removeprefix("www.")
+    amazon_domain = host if host.startswith("amazon.") else "amazon.com"
+    keepa_domain_id = KEEPA_DOMAIN_MAP.get(amazon_domain, 1)
 
     rainforest_key = os.environ.get("RAINFOREST_API_KEY", "").strip()
     if rainforest_key:
@@ -83,7 +102,7 @@ async def _fetch_amazon_via_optional_api(url: str) -> Optional[float]:
                     params={
                         "api_key": rainforest_key,
                         "type": "product",
-                        "amazon_domain": "amazon.com",
+                        "amazon_domain": amazon_domain,
                         "asin": asin,
                     },
                 )
@@ -100,14 +119,15 @@ async def _fetch_amazon_via_optional_api(url: str) -> Optional[float]:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 r = await client.get(
                     "https://api.keepa.com/product",
-                    params={"key": keepa_key, "domain": 1, "asin": asin, "stats": 1},
+                    params={"key": keepa_key, "domain": keepa_domain_id, "asin": asin, "stats": 1},
                 )
                 if r.status_code == 200:
                     products = r.json().get("products", [])
                     if products:
                         curr = products[0].get("stats", {}).get("current", [])
                         if curr and curr[0] > 0:
-                            return round(curr[0] / 100.0, 2)
+                            divisor = 1.0 if keepa_domain_id == 5 else 100.0
+                            return round(curr[0] / divisor, 2)
         except Exception:
             pass
 
@@ -254,9 +274,12 @@ async def run_daily_price_check(product_id: Optional[int] = None) -> dict:
             ),
         )
 
+    triggered_alerts = await check_and_trigger_alerts(product_id=product_id)
+
     return {
         "total_listings": len(listings),
         "live_updated": live_updated,
         "fallback_used": fallback_used,
+        "alerts_triggered": len(triggered_alerts),
         "date": today_str,
     }

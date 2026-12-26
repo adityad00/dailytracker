@@ -56,6 +56,9 @@
           <option value="BR">🇧🇷 Brazil (BRL R$)</option>
           <option value="GLOBAL">🌐 Global (All Regions • USD $)</option>
         </select>
+        <button id="alertsBtn" class="btn btn-secondary" title="Manage price-drop alerts">
+          🔔 Alerts <span id="alertsCountBadge" class="badge badge-cat">0</span>
+        </button>
         <button id="refreshBtn" class="btn btn-secondary" title="Run daily price check across retailers">
           <span id="refreshSpinner" class="spinner hidden"></span>
           🔄 Daily Check
@@ -239,6 +242,7 @@
           <p class="modal-sub" id="detailSpecs"></p>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
+          <button id="detailAlertBtn" class="btn btn-secondary btn-sm" title="Set target price alert">🔔 Set Alert</button>
           <button id="shareProductBtn" class="btn btn-secondary btn-sm" title="Copy shareable link">🔗 Share</button>
           <button class="icon-btn" data-close="detailModal" aria-label="Close">✕</button>
         </div>
@@ -267,6 +271,78 @@
       <div class="retailer-breakdown">
         <h4>Retailer Prices &amp; Quick Update</h4>
         <div id="retailerList" class="retailer-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Price-Drop Alerts Modal -->
+  <div id="alertsModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="alertsModal"></div>
+    <div class="modal-content modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3>🔔 Price-Drop Alerts</h3>
+          <p class="modal-sub">Get notified via In-App, Discord, Telegram, or Email when a price hits your target</p>
+        </div>
+        <button class="icon-btn" data-close="alertsModal" aria-label="Close">✕</button>
+      </div>
+
+      <form id="alertForm" class="form-grid" style="margin-bottom:18px;">
+        <div class="form-row">
+          <label>
+            Hardware Product
+            <select id="alertProductSelect" name="product_id" class="select" required></select>
+          </label>
+          <label>
+            Region
+            <select id="alertRegionSelect" name="region" class="select" required>
+              <option value="US">🇺🇸 United States (USD)</option>
+              <option value="IN">🇮🇳 India (INR)</option>
+              <option value="UK">🇬🇧 United Kingdom (GBP)</option>
+              <option value="EU">🇪🇺 Europe (EUR)</option>
+              <option value="CA">🇨🇦 Canada (CAD)</option>
+              <option value="AU">🇦🇺 Australia (AUD)</option>
+              <option value="JP">🇯🇵 Japan (JPY)</option>
+              <option value="SG">🇸🇬 Singapore (SGD)</option>
+              <option value="AE">🇦🇪 UAE (AED)</option>
+              <option value="BR">🇧🇷 Brazil (BRL)</option>
+              <option value="GLOBAL">🌐 Global (USD)</option>
+            </select>
+          </label>
+        </div>
+        <div class="form-row">
+          <label>
+            Target Price (Local Currency)
+            <input type="number" step="0.01" min="1" id="alertTargetInput" name="target_price" class="input" required placeholder="e.g., 499.99" />
+          </label>
+          <label>
+            Notification Channel
+            <select id="alertChannelSelect" name="channel" class="select" required>
+              <option value="in_app">In-App Banner &amp; Feed</option>
+              <option value="discord">Discord Webhook</option>
+              <option value="telegram">Telegram Chat ID</option>
+              <option value="email">Email (SMTP)</option>
+            </select>
+          </label>
+        </div>
+        <label id="alertDestLabel" class="hidden">
+          <span id="alertDestText">Webhook URL / Chat ID / Email</span>
+          <input type="text" id="alertDestInput" name="destination" class="input" placeholder="https://discord.com/api/webhooks/..." />
+        </label>
+        <div class="form-actions">
+          <button type="button" id="checkAlertsBtn" class="btn btn-secondary">⚡ Check Alerts Now</button>
+          <button type="submit" class="btn btn-primary">+ Create Alert</button>
+        </div>
+      </form>
+
+      <div class="retailer-breakdown" style="margin-bottom:16px;">
+        <h4>Active Alerts</h4>
+        <div id="activeAlertsList" class="retailer-list"></div>
+      </div>
+
+      <div class="retailer-breakdown">
+        <h4>Recent Triggered Alerts</h4>
+        <div id="triggeredAlertsList" class="retailer-list"></div>
       </div>
     </div>
   </div>

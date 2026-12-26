@@ -836,8 +836,135 @@ refreshAllViews = async function () {
   await _origRefresh();
 };
 
+async function loadAlerts() {
+  const data = await fetchJSON("/api/alerts");
+  document.getElementById("alertsCountBadge").textContent = data.alerts.length;
+
+  const activeList = document.getElementById("activeAlertsList");
+  activeList.innerHTML = "";
+  if (data.alerts.length === 0) {
+    activeList.innerHTML = `<div class="retailer-row"><span class="retailer-status">No active alerts yet. Create one above!</span></div>`;
+  } else {
+    data.alerts.forEach((a) => {
+      const row = document.createElement("div");
+      row.className = "retailer-row";
+      row.innerHTML = `
+        <div class="retailer-meta">
+          <strong>${a.product_name} (${a.region})</strong>
+          <span class="retailer-status">Target: ≤ ${fmtPrice(a.target_price, a.currency)} • Channel: ${a.channel}${a.last_triggered_at ? ` • Last triggered: ${a.last_triggered_at}` : ""}</span>
+        </div>
+        <button class="btn btn-danger btn-sm del-alert-btn" data-id="${a.id}">Delete</button>
+      `;
+      row.querySelector(".del-alert-btn").addEventListener("click", async () => {
+        await fetchJSON(`/api/alerts/${a.id}`, { method: "DELETE" });
+        showBanner("Deleted price alert.");
+        await loadAlerts();
+      });
+      activeList.appendChild(row);
+    });
+  }
+
+  const trigList = document.getElementById("triggeredAlertsList");
+  trigList.innerHTML = "";
+  if (data.events.length === 0) {
+    trigList.innerHTML = `<div class="retailer-row"><span class="retailer-status">No alerts triggered yet.</span></div>`;
+  } else {
+    data.events.forEach((ev) => {
+      const row = document.createElement("div");
+      row.className = "retailer-row";
+      row.innerHTML = `
+        <div class="retailer-meta">
+          <strong>🔥 ${ev.product_name} (${ev.region}) — ${fmtPrice(ev.triggered_price, ev.currency)} on ${ev.retailer}</strong>
+          <span class="retailer-status">Target was ${fmtPrice(ev.target_price, ev.currency)} • ${ev.channel} (${ev.delivery_status}) • ${ev.created_at}</span>
+        </div>
+      `;
+      trigList.appendChild(row);
+    });
+  }
+}
+
+async function openAlertsModal(prefillProductId = null, prefillPrice = null) {
+  const prodData = await fetchJSON(`/api/products?region=${state.region}`);
+  const sel = document.getElementById("alertProductSelect");
+  sel.innerHTML = prodData.products
+    .map((p) => `<option value="${p.id}">${p.name} (${fmtPrice(p.best_price, p.currency)})</option>`)
+    .join("");
+
+  document.getElementById("alertRegionSelect").value = state.region;
+  if (prefillProductId) sel.value = String(prefillProductId);
+  if (prefillPrice) {
+    const suggested = Math.max(1, Math.round(prefillPrice * 0.95 * 100) / 100);
+    document.getElementById("alertTargetInput").value = suggested;
+  }
+
+  await loadAlerts();
+  document.getElementById("alertsModal").classList.remove("hidden");
+}
+
+document.getElementById("alertsBtn").addEventListener("click", () => openAlertsModal());
+document.getElementById("detailAlertBtn").addEventListener("click", async () => {
+  if (!state.modalProductId) return;
+  const data = await fetchJSON(`/api/products/${state.modalProductId}?region=${state.region}`);
+  document.getElementById("detailModal").classList.add("hidden");
+  openAlertsModal(state.modalProductId, data.product.best_price);
+});
+
+document.getElementById("alertChannelSelect").addEventListener("change", (e) => {
+  const ch = e.target.value;
+  const lbl = document.getElementById("alertDestLabel");
+  const txt = document.getElementById("alertDestText");
+  const inp = document.getElementById("alertDestInput");
+  if (ch === "in_app") {
+    lbl.classList.add("hidden");
+    inp.required = false;
+  } else {
+    lbl.classList.remove("hidden");
+    inp.required = true;
+    if (ch === "discord") {
+      txt.textContent = "Discord Webhook URL";
+      inp.placeholder = "https://discord.com/api/webhooks/...";
+    } else if (ch === "telegram") {
+      txt.textContent = "Telegram Chat ID (uses TELEGRAM_BOT_TOKEN env var)";
+      inp.placeholder = "e.g., 123456789 or @channelname";
+    } else {
+      txt.textContent = "Recipient Email Address (uses SMTP_* env vars)";
+      inp.placeholder = "you@example.com";
+    }
+  }
+});
+
+document.getElementById("alertForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const payload = {
+    product_id: Number(fd.get("product_id")),
+    region: fd.get("region"),
+    target_price: Number(fd.get("target_price")),
+    channel: fd.get("channel"),
+    destination: String(fd.get("destination") || ""),
+  };
+  await fetchJSON("/api/alerts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  showBanner("Price-drop alert created!");
+  await loadAlerts();
+});
+
+document.getElementById("checkAlertsBtn").addEventListener("click", async () => {
+  const res = await fetchJSON("/api/alerts/check", { method: "POST" });
+  showBanner(
+    res.count > 0
+      ? `🔥 ${res.count} price-drop alert(s) triggered!`
+      : "Checked all active alerts — none below target yet."
+  );
+  await loadAlerts();
+});
+
 // Initial load
-refreshAllViews().then(() => {
+refreshAllViews().then(async () => {
+  await loadAlerts();
   if (paramProduct > 0) {
     openDetailModal(paramProduct);
   }

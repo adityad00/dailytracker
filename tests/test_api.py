@@ -182,3 +182,35 @@ def test_seo_endpoints(client: TestClient):
     assert sm.status_code == 200
     assert "<urlset" in sm.text
     assert "?product=" in sm.text
+
+
+def test_price_alerts_flow(client: TestClient):
+    products = client.get("/api/products?region=US").json()["products"]
+    p = products[0]
+    pid = p["id"]
+    target = round(p["best_price"] + 5.0, 2)  # Should trigger immediately on check
+
+    create_res = client.post(
+        "/api/alerts",
+        json={
+            "product_id": pid,
+            "region": "US",
+            "target_price": target,
+            "channel": "in_app",
+            "destination": "",
+        },
+    )
+    assert create_res.status_code == 201
+    alert_id = create_res.json()["alert"]["id"]
+
+    check_res = client.post("/api/alerts/check")
+    assert check_res.status_code == 200
+    assert check_res.json()["count"] >= 1
+
+    list_res = client.get("/api/alerts")
+    assert list_res.status_code == 200
+    assert len(list_res.json()["events"]) >= 1
+
+    del_res = client.delete(f"/api/alerts/{alert_id}")
+    assert del_res.status_code == 200
+    assert del_res.json()["deleted"] is True

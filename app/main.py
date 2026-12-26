@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app.alerts import check_and_trigger_alerts
 from app.database import get_conn, init_db
 from app.deals import (
     compute_product_summary,
@@ -307,7 +308,7 @@ def delete_product(product_id: int):
 
 
 @app.post("/api/products/{product_id}/price")
-def update_manual_price(product_id: int, payload: ManualPriceUpdate):
+async def update_manual_price(product_id: int, payload: ManualPriceUpdate):
     today_str = date.today().isoformat()
     with get_conn() as conn:
         listing = conn.execute(
@@ -344,7 +345,88 @@ def update_manual_price(product_id: int, payload: ManualPriceUpdate):
         row = conn.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
         summary = compute_product_summary(conn, row, region=payload.region)
 
-    return {"product": summary}
+    triggered = await check_and_trigger_alerts(product_id=product_id)
+    return {"product": summary, "alerts_triggered": triggered}
+
+
+class AlertCreate(BaseModel):
+    product_id: int
+    region: RegionType = "US"
+    target_price: float = Field(..., gt=0)
+    channel: Literal["in_app", "discord", "telegram", "email"] = "in_app"
+    destination: str = ""
+
+
+@app.get("/api/alerts")
+def list_alerts():
+    with get_conn() as conn:
+        alerts = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT a.*, p.name AS product_name, p.category
+                FROM price_alerts a
+                JOIN products p ON p.id = a.product_id
+                ORDER BY a.id DESC
+                """
+            ).fetchall()
+        ]
+        events = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM alert_events ORDER BY id DESC LIMIT 20"
+            ).fetchall()
+        ]
+    return {"alerts": alerts, "events": events}
+
+
+@app.post("/api/alerts", status_code=201)
+def create_alert(payload: AlertCreate):
+    curr = "USD" if payload.region == "GLOBAL" else REGION_CURRENCY_MAP.get(payload.region, "USD")
+    with get_conn() as conn:
+        prod = conn.execute("SELECT id FROM products WHERE id = ?", (payload.product_id,)).fetchone()
+        if not prod:
+            raise HTTPException(status_code=404, detail="Product not found")
+        cur = conn.execute(
+            """
+            INSERT INTO price_alerts (product_id, region, target_price, currency, channel, destination)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                payload.product_id,
+                payload.region,
+                round(payload.target_price, 2),
+                curr,
+                payload.channel,
+                payload.destination.strip(),
+            ),
+        )
+        alert_id = cur.lastrowid
+        row = conn.execute(
+            """
+            SELECT a.*, p.name AS product_name, p.category
+            FROM price_alerts a
+            JOIN products p ON p.id = a.product_id
+            WHERE a.id = ?
+            """,
+            (alert_id,),
+        ).fetchone()
+    return {"alert": dict(row)}
+
+
+@app.delete("/api/alerts/{alert_id}")
+def delete_alert(alert_id: int):
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM price_alerts WHERE id = ?", (alert_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Alert not found")
+    return {"deleted": True, "alert_id": alert_id}
+
+
+@app.post("/api/alerts/check")
+async def check_alerts_now():
+    triggered = await check_and_trigger_alerts()
+    return {"triggered": triggered, "count": len(triggered)}
 
 
 @app.post("/api/refresh")
