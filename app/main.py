@@ -100,15 +100,21 @@ def health_check():
     return {"status": "ok"}
 
 
+def _public_base_url(request: Request) -> str:
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+    host = request.headers.get("x-forwarded-host", request.url.netloc)
+    return f"{proto}://{host}".rstrip("/")
+
+
 @app.get("/robots.txt", response_class=PlainTextResponse)
 def robots_txt(request: Request):
-    base = str(request.base_url).rstrip("/")
+    base = _public_base_url(request)
     return f"User-agent: *\nAllow: /\nSitemap: {base}/sitemap.xml\n"
 
 
 @app.get("/sitemap.xml")
 def sitemap_xml(request: Request):
-    base = str(request.base_url).rstrip("/")
+    base = _public_base_url(request)
     today_str = date.today().isoformat()
     urls = [
         f"{base}/",
