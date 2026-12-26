@@ -259,6 +259,7 @@ def compute_product_summary(
         "subcategory": product_row["subcategory"] if "subcategory" in product_row.keys() else "",
         "perf_tier": product_row["perf_tier"] if "perf_tier" in product_row.keys() else "",
         "specs": product_row["specs"],
+        "image_url": product_row["image_url"] if "image_url" in product_row.keys() else "",
         "capacity_gb": capacity_gb,
         "region": region,
         "currency": target_currency,

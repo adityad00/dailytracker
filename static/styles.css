@@ -755,12 +755,25 @@ html, body {
   width: 100%;
   aspect-ratio: 16 / 9;
   border-radius: 12px;
-  background: var(--surface-2);
+  background: #ffffff;
+  color: #18181b;
   border: 1px solid var(--border);
   display: grid;
   place-items: center;
   overflow: hidden;
-  padding: 12px;
+  padding: 10px;
+}
+
+.deal-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+  transition: transform 0.3s var(--ease-out);
+}
+
+.deal-card:hover .deal-media img {
+  transform: scale(1.04);
 }
 
 .deal-media svg {
@@ -770,7 +783,19 @@ html, body {
   transition: transform 0.3s var(--ease-out);
 }
 
-.deal-card:hover .deal-media svg {
+.deal-card:hover .deal-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+  transition: transform 0.3s var(--ease-out);
+}
+
+.deal-card:hover .deal-media img {
+  transform: scale(1.04);
+}
+
+.deal-media svg {
   transform: scale(1.04);
 }
 
@@ -784,12 +809,20 @@ html, body {
   width: 58px;
   height: 40px;
   border-radius: 8px;
-  background: var(--surface-2);
+  background: #ffffff;
+  color: #18181b;
   border: 1px solid var(--border);
   display: grid;
   place-items: center;
-  padding: 4px;
+  padding: 3px;
   flex-shrink: 0;
+}
+
+.prod-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 4px;
 }
 
 .prod-thumb svg {

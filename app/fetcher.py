@@ -134,6 +134,25 @@ async def _fetch_amazon_via_optional_api(url: str) -> Optional[float]:
     return None
 
 
+def _extract_image_from_html(html: str) -> Optional[str]:
+    """Extract the main product image URL from a retailer deal page."""
+    soup = BeautifulSoup(html, "html.parser")
+    for sel in [
+        "#landingImage",
+        "#imgBlkFront",
+        "img.product-view-img-original",
+        "meta[property='og:image']",
+        "meta[name='twitter:image']",
+    ]:
+        el = soup.select_one(sel)
+        if not el:
+            continue
+        src = el.get("content") if el.name == "meta" else (el.get("data-old-hires") or el.get("src"))
+        if src and src.startswith("http"):
+            return src.strip()
+    return None
+
+
 async def fetch_listing_price(retailer: str, url: str) -> tuple[Optional[float], str]:
     """
     Attempt a live HTTP fetch of a retailer URL.

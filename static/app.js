@@ -149,6 +149,16 @@ function getChartTheme() {
   };
 }
 
+function renderProductMedia(item) {
+  const svg = getProductArtworkSVG(item);
+  if (item.image_url && (item.image_url.startsWith("http") || item.image_url.startsWith("/"))) {
+    const safeAlt = (item.name || "Product").replace(/"/g, "&quot;");
+    const safeUrl = item.image_url.replace(/"/g, "&quot;");
+    return `<img src="${safeUrl}" alt="${safeAlt}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" /><span style="display:none;width:100%;height:100%;">${svg}</span>`;
+  }
+  return svg;
+}
+
 function getProductArtworkSVG(item) {
   const name = (item.name || "").toLowerCase();
   const isRadeon = name.includes("radeon") || name.includes("rx ");
@@ -486,7 +496,7 @@ async function loadTopDeals() {
         <span class="badge badge-cat">${item.category}</span>
         <span class="badge ${badgeClass(item.deal_badge)}">${item.deal_badge}</span>
       </div>
-      <div class="deal-media">${getProductArtworkSVG(item)}</div>
+      <div class="deal-media">${renderProductMedia(item)}</div>
       <h3>${item.name}</h3>
       <p class="deal-specs">${item.specs}</p>
       <div class="deal-price-row">
@@ -549,7 +559,7 @@ async function loadProducts() {
       </td>
       <td>
         <div class="prod-cell">
-          <div class="prod-thumb">${getProductArtworkSVG(p)}</div>
+          <div class="prod-thumb">${renderProductMedia(p)}</div>
           <div>
             <div class="prod-name" data-id="${p.id}">${p.name}</div>
             <div class="prod-specs"><span class="badge badge-cat">${p.category}</span> ${p.specs}</div>

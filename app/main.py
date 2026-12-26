@@ -89,6 +89,7 @@ class ProductCreate(BaseModel):
     specs: str = Field(..., min_length=2, max_length=200)
     capacity_gb: float = Field(..., gt=0)
     msrp: float = Field(..., gt=0)
+    image_url: str = ""
     listings: list[RetailerInput] = Field(..., min_length=1)
 
 
@@ -284,8 +285,8 @@ def create_product(payload: ProductCreate):
     with get_conn() as conn:
         cur = conn.execute(
             """
-            INSERT INTO products (name, brand, category, specs, capacity_gb, msrp)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO products (name, brand, category, specs, capacity_gb, msrp, image_url)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload.name.strip(),
@@ -294,6 +295,7 @@ def create_product(payload: ProductCreate):
                 payload.specs.strip(),
                 payload.capacity_gb,
                 payload.msrp,
+                payload.image_url.strip(),
             ),
         )
         product_id = cur.lastrowid
