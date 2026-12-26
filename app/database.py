@@ -435,7 +435,7 @@ def _infer_sub_and_tier(category: str, name: str, specs: str, capacity_gb: float
             sub = "DDR4"
         else:
             sub = "DDR5"
-        tier = "Performance" if capacity_gb >= 32 else "Mainstream"
+        tier = "Laptop" if ("so-dimm" in text or "sodimm" in text or "laptop" in text) else "Desktop"
         return sub, tier
     if category == "SSD":
         if "nvme" in text or "gen4" in text or "gen5" in text:
@@ -501,7 +501,7 @@ def _seed_extra_categories(conn: sqlite3.Connection) -> None:
             "brand": "Corsair",
             "category": "RAM",
             "subcategory": "DDR3",
-            "perf_tier": "Mainstream",
+            "perf_tier": "Desktop",
             "specs": "16GB (2x8GB) • DDR3-1600 • CL9 • Legacy Desktop",
             "capacity_gb": 16.0,
             "msrp": 54.99,
@@ -518,7 +518,7 @@ def _seed_extra_categories(conn: sqlite3.Connection) -> None:
             "brand": "G.Skill",
             "category": "RAM",
             "subcategory": "DDR3",
-            "perf_tier": "Mainstream",
+            "perf_tier": "Desktop",
             "specs": "16GB (2x8GB) • DDR3-1866 • CL10 • XMP",
             "capacity_gb": 16.0,
             "msrp": 59.99,
@@ -528,6 +528,58 @@ def _seed_extra_categories(conn: sqlite3.Connection) -> None:
                 "Newegg": "https://www.newegg.com/p/pl?d=G.Skill+16GB+DDR3",
                 "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=DDR3+RAM",
                 "B&H": "https://www.bhphotovideo.com/c/search?q=DDR3+16GB",
+            },
+        },
+        # Laptop SO-DIMM RAM (DDR5, DDR4, DDR3)
+        {
+            "name": "Crucial 32GB (2x16GB) DDR5-5600 SO-DIMM Laptop RAM",
+            "brand": "Crucial",
+            "category": "RAM",
+            "subcategory": "DDR5",
+            "perf_tier": "Laptop",
+            "specs": "32GB (2x16GB) • DDR5-5600 • 262-Pin SO-DIMM • Laptop",
+            "capacity_gb": 32.0,
+            "msrp": 119.99,
+            "base_prices": {"Amazon": 89.99, "Newegg": 92.99, "Best Buy": 99.99, "B&H": 91.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=Crucial+32GB+DDR5+5600+SODIMM",
+                "Newegg": "https://www.newegg.com/p/pl?d=Crucial+32GB+DDR5+SODIMM",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=Crucial+32GB+DDR5+laptop",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=Crucial+32GB+DDR5+SODIMM",
+            },
+        },
+        {
+            "name": "Corsair Vengeance 32GB (2x16GB) DDR4-3200 SO-DIMM Laptop RAM",
+            "brand": "Corsair",
+            "category": "RAM",
+            "subcategory": "DDR4",
+            "perf_tier": "Laptop",
+            "specs": "32GB (2x16GB) • DDR4-3200 • CL22 • 260-Pin SO-DIMM",
+            "capacity_gb": 32.0,
+            "msrp": 89.99,
+            "base_prices": {"Amazon": 64.99, "Newegg": 66.99, "Best Buy": 72.99, "B&H": 65.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=Corsair+Vengeance+32GB+DDR4+3200+SODIMM",
+                "Newegg": "https://www.newegg.com/p/pl?d=Corsair+32GB+DDR4+SODIMM",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=Corsair+32GB+DDR4+laptop",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=Corsair+32GB+DDR4+SODIMM",
+            },
+        },
+        {
+            "name": "Crucial 16GB (2x8GB) DDR3L-1600 SO-DIMM Laptop RAM",
+            "brand": "Crucial",
+            "category": "RAM",
+            "subcategory": "DDR3",
+            "perf_tier": "Laptop",
+            "specs": "16GB (2x8GB) • DDR3L-1600 • 204-Pin SO-DIMM • Laptop",
+            "capacity_gb": 16.0,
+            "msrp": 44.99,
+            "base_prices": {"Amazon": 26.99, "Newegg": 28.99, "Best Buy": 32.99, "B&H": 27.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=Crucial+16GB+DDR3L+1600+SODIMM",
+                "Newegg": "https://www.newegg.com/p/pl?d=Crucial+16GB+DDR3L+SODIMM",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=DDR3L+16GB+laptop",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=Crucial+16GB+DDR3L+SODIMM",
             },
         },
         # SSDs: NVMe (Gen4 & Gen5)
@@ -728,13 +780,27 @@ VERIFIED_PRODUCT_IMAGES: dict[str, str] = {
     "Crucial MX500 1TB 2.5-inch SATA III SSD": "https://www.ocinside.de/media/uploads/crucial_mx500_1tb_ssd_4.jpg",
     "Seagate IronWolf 4TB NAS 3.5-inch SATA Disk": "https://www.primeabgb.com/wp-content/uploads/2026/09/Seagate-NAS-HDD-ST4000VN000-4TB-64MB-Cache-SATA-Hard-Drive-300x300.jpg",
     "WD Black 4TB Performance 3.5-inch Desktop Disk": "https://www.westerndigital.com/content/dam/store/en-us/assets/products/internal-storage/wd-black-desktop-sata-hdd/gallery/wd-black-desktop-4tb.png.thumb.1280.1280.png",
+    "Crucial 32GB (2x16GB) DDR5-5600 SO-DIMM Laptop RAM": "https://c1.neweggimages.com/productimage/nb640/20-156-294-V09.jpg",
+    "Crucial 16GB (2x8GB) DDR3L-1600 SO-DIMM Laptop RAM": "https://c1.neweggimages.com/productimage/nb640/AFETS200330iL6LP.jpg",
 }
 
 
 def _seed_product_images(conn: sqlite3.Connection) -> None:
-    """Populate exact brand-matched product photo URLs for all catalog items."""
+    """Populate exact brand-matched product photo URLs and ensure RAM Desktop/Laptop tiers."""
     for name, url in VERIFIED_PRODUCT_IMAGES.items():
         conn.execute("UPDATE products SET image_url = ? WHERE name = ?", (url, name))
+    # Normalize existing RAM rows into Desktop vs Laptop form factors
+    conn.execute(
+        """
+        UPDATE products
+        SET perf_tier = CASE
+            WHEN LOWER(name) LIKE '%so-dimm%' OR LOWER(name) LIKE '%sodimm%' OR LOWER(name) LIKE '%laptop%'
+            THEN 'Laptop'
+            ELSE 'Desktop'
+        END
+        WHERE category = 'RAM'
+        """
+    )
 
 
 def _migrate_retailer_listings(conn: sqlite3.Connection) -> None:

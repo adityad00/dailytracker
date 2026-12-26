@@ -298,6 +298,14 @@ function renderSubFilters() {
   } else if (state.category === "RAM") {
     bar.innerHTML = `
       <div class="sub-filter-group">
+        <span class="micro-label">FORM FACTOR</span>
+        <div class="pill-group" data-subgrp="focus">
+          <button class="pill ${state.gpuFocus === "" ? "active" : ""}" data-focus="">All</button>
+          <button class="pill ${state.gpuFocus === "Desktop" ? "active" : ""}" data-focus="Desktop">Desktop</button>
+          <button class="pill ${state.gpuFocus === "Laptop" ? "active" : ""}" data-focus="Laptop">Laptop (SO-DIMM)</button>
+        </div>
+      </div>
+      <div class="sub-filter-group">
         <span class="micro-label">GENERATION</span>
         <div class="pill-group" data-subgrp="sub">
           <button class="pill ${state.subcategory === "" ? "active" : ""}" data-sub="">All</button>
@@ -527,6 +535,7 @@ async function loadProducts() {
   if (state.subcategory) params.set("subcategory", state.subcategory);
   if (state.category === "GPU" && state.gpuFocus === "performance") params.set("perf_tier", "Performance");
   if (state.category === "GPU" && state.gpuFocus === "memory") params.set("min_vram", "16");
+  if (state.category === "RAM" && state.gpuFocus) params.set("perf_tier", state.gpuFocus);
   if (state.search) params.set("search", state.search);
   if (state.dealsOnly) params.set("deals_only", "true");
 
@@ -900,6 +909,7 @@ document.getElementById("exportCsvBtn").addEventListener("click", async () => {
   if (state.subcategory) params.set("subcategory", state.subcategory);
   if (state.category === "GPU" && state.gpuFocus === "performance") params.set("perf_tier", "Performance");
   if (state.category === "GPU" && state.gpuFocus === "memory") params.set("min_vram", "16");
+  if (state.category === "RAM" && state.gpuFocus) params.set("perf_tier", state.gpuFocus);
   if (state.search) params.set("search", state.search);
   if (state.dealsOnly) params.set("deals_only", "true");
 

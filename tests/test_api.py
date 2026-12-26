@@ -232,6 +232,13 @@ def test_subfilters_for_gpu_ram_ssd(client: TestClient):
     assert len(amd.json()["products"]) >= 2
     assert all(p["capacity_gb"] >= 16 for p in amd.json()["products"])
 
+    laptop_ram = client.get("/api/products?category=RAM&perf_tier=Laptop")
+    assert laptop_ram.status_code == 200
+    assert len(laptop_ram.json()["products"]) == 3
+    desktop_ram = client.get("/api/products?category=RAM&perf_tier=Desktop")
+    assert desktop_ram.status_code == 200
+    assert len(desktop_ram.json()["products"]) >= 5
+
 
 def _head(html: str) -> dict:
     from bs4 import BeautifulSoup
