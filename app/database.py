@@ -707,35 +707,34 @@ def _seed_extra_categories(conn: sqlite3.Connection) -> None:
 
 
 VERIFIED_PRODUCT_IMAGES: dict[str, str] = {
+    "NVIDIA GeForce RTX 4090 Founders Edition": "https://images.nvidia.com/aem-dam/Solutions/geforce/ada/rtx-4090/geforce-rtx-4090-product-gallery-full-screen-3840-1.jpg",
+    "ASUS TUF Gaming GeForce RTX 4080 SUPER OC": "https://dlcdnwebimgs.asus.com/gain/6aa2c272-5d45-4b86-aba7-d93b744afdf4/w800",
+    "MSI Gaming GeForce RTX 4070 SUPER Ventus 2X": "https://storage-asset.msi.com/global/picture/product/product_1704699649413398d807686f322a7a562d15b205df.webp",
     "Gigabyte GeForce RTX 4060 Windforce OC": "https://www.vedantcomputers.com/image/cache/catalog/assets/product/gigabyte/graphics-card/gv-n406teagle-8gd/gv-n406teagle-8gd-1-350x350.JPG",
     "Sapphire PULSE AMD Radeon RX 7900 XTX": "https://www.primeabgb.com/wp-content/uploads/2026/09/Sapphire-Pulse-RX-7900-XTX-OC-24GB-Graphics-Card-11322-02-20G-20231025-081308.jpg",
+    "XFX Speedster QICK 319 Radeon RX 7800 XT": "https://c1.neweggimages.com/productimage/nb640/14-150-890-09.png",
     "ASRock Intel Arc B580 Challenger OC": "https://www.primeabgb.com/wp-content/uploads/2026/09/Asrock-Intel-Arc-B580-Challenger-12GB-OC-Graphic-Card-B580-CL-12GO-300x300.jpg",
     "Corsair Vengeance 32GB (2x16GB) DDR5-6000 CL30": "https://www.primeabgb.com/wp-content/uploads/2026/12/Corsair-Vengeance-64GB-2x32GB-DDR5-6400MHz-CL42-Desktop-Memory-Kit-Black-CMK64GX5M2B6400C42-1-300x300.jpg",
     "G.Skill Trident Z5 Neo RGB 32GB (2x16GB) DDR5-6000 CL30": "https://www.vedantcomputers.com/image/cache/catalog/assets/product/g-skill/ram/f5-6000j3038f16gh1-tz5nr/f5-6000j3038f16gh1-tz5nr-1-350x350.jpg",
     "Crucial Pro 64GB (2x32GB) DDR5-5600 CL46": "https://www.primeabgb.com/wp-content/uploads/2026/09/Crucial-Pro-32GB-16GBx2-6000-MHz-DDR5-Desktop-Memory-CP2K16G60C36U5B-300x300.jpg",
     "TEAMGROUP T-Force Delta RGB 32GB (2x16GB) DDR5-6000 CL30": "https://www.primeabgb.com/wp-content/uploads/2026/10/TeamGroup-T-Force-Delta-RGB-16GB-16GBx1-DDR5-6000MHz-Desktop-RAM-White-FF4D516G6000HC38A01.jpg",
     "Corsair Vengeance LPX 32GB (2x16GB) DDR4-3200 CL16": "https://www.primeabgb.com/wp-content/uploads/2026/09/Corsair-Vengeance-LPX-8GB-8GBx1-3200MHz-DDR4-Desktop-Memory-CMK8GX4M1E3200C16.jpg",
+    "Corsair Vengeance Pro 16GB (2x8GB) DDR3-1600 CL9": "https://www.corsair.com/wp-content/uploads/2022/01/press_corsair-launches-vengeance-pro-series-ddr3-memory.png",
+    "G.Skill Ripjaws X 16GB (2x8GB) DDR3-1866 CL10": "https://c1.neweggimages.com/productimage/nb640/20-231-615-02.jpg",
     "Samsung 990 PRO 2TB PCIe 4.0 NVMe M.2 SSD": "https://www.primeabgb.com/wp-content/uploads/2026/09/Samsung-990-PRO-2TB-PCI-Express-4.0-x4-Gen-4-NVMe-SSD-MZ-V9P2T0BW-300x300.jpg",
     "Crucial T700 2TB PCIe 5.0 NVMe M.2 SSD": "https://www.primeabgb.com/wp-content/uploads/2026/09/Crucial-T700-2TB-PCIe-5.0-x4-M.2-Internal-SSD-with-Heatsink-CT2000T700SSD5-300x300.jpg",
     "WD_BLACK SN850X 1TB PCIe 4.0 NVMe M.2 SSD": "https://www.primeabgb.com/wp-content/uploads/2026/09/WD-Black-SN850X-2TB-M.2-NVMe-Gen4-Internal-SSD-WDS200T2X0E.jpg",
+    "Samsung 870 EVO 2TB 2.5-inch SATA III SSD": "https://images.samsung.com/is/image/samsung/p6pim/us/mz-77e2t0b-am/gallery/us-sata-ssd-mz-77e2t0b-am-----evo---tb-ssd-sata-----inch-black-553784976?$product-details-jpg$",
+    "Crucial MX500 1TB 2.5-inch SATA III SSD": "https://www.ocinside.de/media/uploads/crucial_mx500_1tb_ssd_4.jpg",
     "Seagate IronWolf 4TB NAS 3.5-inch SATA Disk": "https://www.primeabgb.com/wp-content/uploads/2026/09/Seagate-NAS-HDD-ST4000VN000-4TB-64MB-Cache-SATA-Hard-Drive-300x300.jpg",
+    "WD Black 4TB Performance 3.5-inch Desktop Disk": "https://www.westerndigital.com/content/dam/store/en-us/assets/products/internal-storage/wd-black-desktop-sata-hdd/gallery/wd-black-desktop-4tb.png.thumb.1280.1280.png",
 }
-
-MISMATCHED_CLEAR_NAMES = (
-    "NVIDIA GeForce RTX 4090 Founders Edition",
-    "ASUS TUF Gaming GeForce RTX 4080 SUPER OC",
-    "MSI Gaming GeForce RTX 4070 SUPER Ventus 2X",
-    "Corsair Vengeance Pro 16GB (2x8GB) DDR3-1600 CL9",
-    "G.Skill Ripjaws X 16GB (2x8GB) DDR3-1866 CL10",
-)
 
 
 def _seed_product_images(conn: sqlite3.Connection) -> None:
-    """Populate exact brand-matched product photo URLs and clear any mismatched ones."""
+    """Populate exact brand-matched product photo URLs for all catalog items."""
     for name, url in VERIFIED_PRODUCT_IMAGES.items():
         conn.execute("UPDATE products SET image_url = ? WHERE name = ?", (url, name))
-    for name in MISMATCHED_CLEAR_NAMES:
-        conn.execute("UPDATE products SET image_url = '' WHERE name = ?", (name,))
 
 
 def _migrate_retailer_listings(conn: sqlite3.Connection) -> None:
