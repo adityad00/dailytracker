@@ -171,3 +171,14 @@ def test_fx_rates_and_compare(client: TestClient):
     assert len(cmp_data["products"]) == 2
     assert len(cmp_data["datasets"]) == 2
     assert len(cmp_data["dates"]) == 30
+
+
+def test_seo_endpoints(client: TestClient):
+    rob = client.get("/robots.txt")
+    assert rob.status_code == 200
+    assert "Sitemap:" in rob.text
+
+    sm = client.get("/sitemap.xml")
+    assert sm.status_code == 200
+    assert "<urlset" in sm.text
+    assert "?product=" in sm.text

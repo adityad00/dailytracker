@@ -6,8 +6,8 @@ from datetime import date
 from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -98,6 +98,38 @@ class ManualPriceUpdate(BaseModel):
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
+
+
+@app.get("/robots.txt", response_class=PlainTextResponse)
+def robots_txt(request: Request):
+    base = str(request.base_url).rstrip("/")
+    return f"User-agent: *\nAllow: /\nSitemap: {base}/sitemap.xml\n"
+
+
+@app.get("/sitemap.xml")
+def sitemap_xml(request: Request):
+    base = str(request.base_url).rstrip("/")
+    today_str = date.today().isoformat()
+    urls = [
+        f"{base}/",
+        f"{base}/?category=GPU",
+        f"{base}/?category=RAM",
+    ]
+    with get_conn() as conn:
+        for row in conn.execute("SELECT id FROM products ORDER BY id").fetchall():
+            urls.append(f"{base}/?product={row['id']}")
+
+    items_xml = "\n".join(
+        f"  <url><loc>{u}</loc><lastmod>{today_str}</lastmod><changefreq>daily</changefreq></url>"
+        for u in urls
+    )
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f"{items_xml}\n"
+        "</urlset>\n"
+    )
+    return Response(content=xml, media_type="application/xml")
 
 
 @app.get("/")

@@ -1,8 +1,13 @@
+const urlParams = new URLSearchParams(window.location.search);
+const paramRegion = (urlParams.get("region") || "").toUpperCase();
+const paramCategory = (urlParams.get("category") || "").toUpperCase();
+const paramProduct = Number(urlParams.get("product") || 0);
+
 const savedRegion = localStorage.getItem("sp_region") || "US";
 
 const state = {
-  category: "",
-  region: savedRegion,
+  category: paramCategory === "GPU" || paramCategory === "RAM" ? paramCategory : "",
+  region: paramRegion || savedRegion,
   search: "",
   dealsOnly: false,
   sort: "deal_score",
@@ -804,5 +809,36 @@ document.querySelectorAll("#compareTimeGroup .pill").forEach((btn) => {
   btn.addEventListener("click", () => openCompareModal(Number(btn.dataset.days)));
 });
 
+document.getElementById("shareProductBtn").addEventListener("click", async () => {
+  if (!state.modalProductId) return;
+  const shareUrl = `${window.location.origin}/?product=${state.modalProductId}&region=${state.region}`;
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    showBanner(`Copied share link: ${shareUrl}`);
+  } catch {
+    showBanner(`Share link: ${shareUrl}`);
+  }
+});
+
+// Sync URL query params cleanly without reloading
+function syncUrlParams() {
+  const p = new URLSearchParams();
+  if (state.region && state.region !== "US") p.set("region", state.region);
+  if (state.category) p.set("category", state.category);
+  const qs = p.toString();
+  const next = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+  window.history.replaceState({}, "", next);
+}
+
+const _origRefresh = refreshAllViews;
+refreshAllViews = async function () {
+  syncUrlParams();
+  await _origRefresh();
+};
+
 // Initial load
-refreshAllViews();
+refreshAllViews().then(() => {
+  if (paramProduct > 0) {
+    openDetailModal(paramProduct);
+  }
+});
