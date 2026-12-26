@@ -146,3 +146,10 @@ def test_regional_and_global_switching(client: TestClient):
     deals_ram = client.get("/api/deals?region=IN&category=RAM&limit=4")
     assert deals_ram.status_code == 200
     assert all(d["category"] == "RAM" and d["currency"] == "INR" for d in deals_ram.json()["deals"])
+
+    for reg, curr in [("AU", "AUD"), ("JP", "JPY"), ("SG", "SGD"), ("AE", "AED"), ("BR", "BRL")]:
+        r = client.get(f"/api/products?region={reg}&sort=drop_1d")
+        assert r.status_code == 200
+        items = r.json()["products"]
+        assert len(items) >= 12
+        assert items[0]["currency"] == curr

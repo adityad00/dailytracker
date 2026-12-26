@@ -48,9 +48,20 @@ if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
-RegionType = Literal["US", "IN", "UK", "EU", "CA", "GLOBAL"]
-CountryType = Literal["US", "IN", "UK", "EU", "CA"]
-REGION_CURRENCY_MAP = {"US": "USD", "IN": "INR", "UK": "GBP", "EU": "EUR", "CA": "CAD"}
+RegionType = Literal["US", "IN", "UK", "EU", "CA", "AU", "JP", "SG", "AE", "BR", "GLOBAL"]
+CountryType = Literal["US", "IN", "UK", "EU", "CA", "AU", "JP", "SG", "AE", "BR"]
+REGION_CURRENCY_MAP = {
+    "US": "USD",
+    "IN": "INR",
+    "UK": "GBP",
+    "EU": "EUR",
+    "CA": "CAD",
+    "AU": "AUD",
+    "JP": "JPY",
+    "SG": "SGD",
+    "AE": "AED",
+    "BR": "BRL",
+}
 
 
 class RetailerInput(BaseModel):
@@ -96,7 +107,7 @@ def list_products(
     region: RegionType = "US",
     search: Optional[str] = None,
     deals_only: bool = False,
-    sort: Literal["deal_score", "price_asc", "price_desc", "value"] = "deal_score",
+    sort: Literal["deal_score", "price_asc", "price_desc", "value", "drop_1d", "drop_30d"] = "deal_score",
 ):
     with get_conn() as conn:
         query = "SELECT * FROM products WHERE 1=1"
@@ -123,6 +134,10 @@ def list_products(
         items.sort(key=lambda x: x["best_price"] or 0, reverse=True)
     elif sort == "value":
         items.sort(key=lambda x: x["price_per_gb"] or 1e9)
+    elif sort == "drop_1d":
+        items.sort(key=lambda x: x["changes"]["1d"]["pct"])
+    elif sort == "drop_30d":
+        items.sort(key=lambda x: x["changes"]["30d"]["pct"])
 
     return {"products": items, "count": len(items), "region": region}
 

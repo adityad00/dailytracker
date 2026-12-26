@@ -32,6 +32,11 @@
           <option value="UK">🇬🇧 United Kingdom (GBP £)</option>
           <option value="EU">🇪🇺 Europe (EUR €)</option>
           <option value="CA">🇨🇦 Canada (CAD CA$)</option>
+          <option value="AU">🇦🇺 Australia (AUD A$)</option>
+          <option value="JP">🇯🇵 Japan (JPY ¥)</option>
+          <option value="SG">🇸🇬 Singapore (SGD S$)</option>
+          <option value="AE">🇦🇪 UAE (AED)</option>
+          <option value="BR">🇧🇷 Brazil (BRL R$)</option>
           <option value="GLOBAL">🌐 Global (All Regions • USD $)</option>
         </select>
         <button id="refreshBtn" class="btn btn-secondary" title="Run daily price check across retailers">
@@ -104,8 +109,8 @@
     <!-- Top Deals Spotlight -->
     <section class="section">
       <div class="section-header">
-        <h2>🔥 Today's Top Deals</h2>
-        <span class="section-hint">Ranked by discount vs. 30-day average, MSRP &amp; all-time lows</span>
+        <h2 id="topDealsHeading">🔥 Today's Top Deals</h2>
+        <span class="section-hint" id="topDealsHint">Ranked by regional discount vs. 30-day average, MSRP &amp; all-time lows</span>
       </div>
       <div class="deals-grid" id="topDealsGrid"></div>
     </section>
@@ -128,6 +133,8 @@
           />
           <select id="sortSelect" class="select">
             <option value="deal_score">Sort: Best Deal Score</option>
+            <option value="drop_1d">Sort: Biggest Drop (Today)</option>
+            <option value="drop_30d">Sort: Biggest Drop (1M)</option>
             <option value="price_asc">Sort: Lowest Price</option>
             <option value="price_desc">Sort: Highest Price</option>
             <option value="value">Sort: Best $/GB</option>
@@ -136,6 +143,7 @@
             <input type="checkbox" id="dealsOnlyToggle" />
             <span>Deals Only</span>
           </label>
+          <button id="exportCsvBtn" class="btn btn-secondary btn-sm" title="Download current table as CSV">⬇ CSV</button>
         </div>
       </div>
 
@@ -249,6 +257,11 @@
               <option value="UK">🇬🇧 United Kingdom (GBP)</option>
               <option value="EU">🇪🇺 Europe (EUR)</option>
               <option value="CA">🇨🇦 Canada (CAD)</option>
+              <option value="AU">🇦🇺 Australia (AUD)</option>
+              <option value="JP">🇯🇵 Japan (JPY)</option>
+              <option value="SG">🇸🇬 Singapore (SGD)</option>
+              <option value="AE">🇦🇪 UAE (AED)</option>
+              <option value="BR">🇧🇷 Brazil (BRL)</option>
             </select>
           </label>
           <label>

@@ -20,7 +20,25 @@ const REGION_META = {
   UK: { label: "United Kingdom", currency: "GBP", symbol: "£" },
   EU: { label: "Europe", currency: "EUR", symbol: "€" },
   CA: { label: "Canada", currency: "CAD", symbol: "CA$" },
+  AU: { label: "Australia", currency: "AUD", symbol: "A$" },
+  JP: { label: "Japan", currency: "JPY", symbol: "¥" },
+  SG: { label: "Singapore", currency: "SGD", symbol: "S$" },
+  AE: { label: "UAE", currency: "AED", symbol: "AED " },
+  BR: { label: "Brazil", currency: "BRL", symbol: "R$" },
   GLOBAL: { label: "Global (All Regions)", currency: "USD", symbol: "$" },
+};
+
+const CURRENCY_SYMBOLS = {
+  USD: "$",
+  INR: "₹",
+  GBP: "£",
+  EUR: "€",
+  CAD: "CA$",
+  AUD: "A$",
+  JPY: "¥",
+  SGD: "S$",
+  AED: "AED ",
+  BRL: "R$",
 };
 
 const RETAILER_COLORS = [
@@ -42,9 +60,8 @@ const RANGE_LABELS = {
 function fmtPrice(val, currency = null) {
   if (val === null || val === undefined) return "—";
   const curr = currency || (REGION_META[state.region] || REGION_META.US).currency;
-  const sym =
-    curr === "INR" ? "₹" : curr === "GBP" ? "£" : curr === "EUR" ? "€" : curr === "CAD" ? "CA$" : "$";
-  const decimals = curr === "INR" ? 0 : 2;
+  const sym = CURRENCY_SYMBOLS[curr] || "$";
+  const decimals = curr === "INR" || curr === "JPY" ? 0 : 2;
   return `${sym}${Number(val).toLocaleString("en-US", {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
@@ -122,6 +139,10 @@ function syncCategoryUI() {
   const catText = state.category ? `${state.category}s` : "GPU & RAM";
   document.getElementById("headerSubtitle").textContent =
     `Daily ${catText} Price Tracker • ${reg.label} (${reg.currency})`;
+
+  const dealsPrefix = state.category ? `Top ${state.category} Deals` : "Today's Top Deals";
+  document.getElementById("topDealsHeading").textContent =
+    `🔥 ${dealsPrefix} — ${reg.label} (${reg.symbol.trim()})`;
 }
 
 async function loadStatus() {
@@ -583,6 +604,35 @@ document.getElementById("addProductForm").addEventListener("submit", async (e) =
   } catch (err) {
     showBanner(`Could not add product: ${err.message}`);
   }
+});
+
+document.getElementById("exportCsvBtn").addEventListener("click", async () => {
+  const params = new URLSearchParams({ region: state.region, sort: state.sort });
+  if (state.category) params.set("category", state.category);
+  if (state.search) params.set("search", state.search);
+  if (state.dealsOnly) params.set("deals_only", "true");
+
+  const data = await fetchJSON(`/api/products?${params.toString()}`);
+  const header = ["Name", "Category", "Region", "Currency", "Best Price", "Best Retailer", "30d Avg", "All-Time Low", "MSRP", "Deal Badge", "URL"];
+  const rows = data.products.map((p) => [
+    `"${p.name.replace(/"/g, '""')}"`,
+    p.category,
+    p.region,
+    p.currency,
+    p.best_price ?? "",
+    `"${(p.best_retailer || "").replace(/"/g, '""')}"`,
+    p.avg_30d ?? "",
+    p.all_time_low ?? "",
+    p.msrp ?? "",
+    p.deal_badge,
+    p.best_url ?? "",
+  ]);
+  const csv = [header.join(","), ...rows.map((r) => r.join(","))].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `siliconpulse-${state.region.toLowerCase()}-${state.category ? state.category.toLowerCase() : "all"}.csv`;
+  a.click();
 });
 
 // Initial load

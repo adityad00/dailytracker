@@ -9,6 +9,11 @@ CURRENCY_META: dict[str, dict[str, Any]] = {
     "GBP": {"symbol": "£", "rate": 0.79},
     "EUR": {"symbol": "€", "rate": 0.92},
     "CAD": {"symbol": "CA$", "rate": 1.38},
+    "AUD": {"symbol": "A$", "rate": 1.54},
+    "JPY": {"symbol": "¥", "rate": 154.0},
+    "SGD": {"symbol": "S$", "rate": 1.35},
+    "AED": {"symbol": "AED ", "rate": 3.67},
+    "BRL": {"symbol": "R$", "rate": 5.85},
 }
 
 REGION_CURRENCY: dict[str, str] = {
@@ -17,6 +22,11 @@ REGION_CURRENCY: dict[str, str] = {
     "UK": "GBP",
     "EU": "EUR",
     "CA": "CAD",
+    "AU": "AUD",
+    "JP": "JPY",
+    "SG": "SGD",
+    "AE": "AED",
+    "BR": "BRL",
     "GLOBAL": "USD",
 }
 
@@ -29,7 +39,7 @@ def _to_usd(amount: float, currency: str) -> float:
 def _from_usd(amount_usd: float, currency: str) -> float:
     rate = CURRENCY_META.get(currency, {}).get("rate", 1.0)
     val = amount_usd * rate
-    if currency == "INR":
+    if currency in ("INR", "JPY"):
         return float(round(val))
     return round(val, 2)
 
@@ -206,7 +216,7 @@ def compute_product_summary(
             pct_below_avg = round(((avg_30d - best_price) / avg_30d) * 100, 1)
         if msrp > 0:
             pct_below_msrp = round(((msrp - best_price) / msrp) * 100, 1)
-        if all_time_low is not None and best_price <= all_time_low + (10 if target_currency == "INR" else 0.5):
+        if all_time_low is not None and best_price <= all_time_low + (10 if target_currency in ("INR", "JPY") else 0.5):
             is_all_time_low = True
 
         score = max(0.0, pct_below_avg) * 2.5 + max(0.0, pct_below_msrp) * 1.5

@@ -452,6 +452,56 @@ REGIONAL_RETAILERS = {
             ("Memory Express", "https://www.memoryexpress.com/Search/Products?Search={q}"),
         ],
     },
+    "AU": {
+        "currency": "AUD",
+        "multiplier": 1.62,  # FX + 10% GST
+        "retailers": [
+            ("Amazon AU", "https://www.amazon.com.au/s?k={q}"),
+            ("Scorptec", "https://www.scorptec.com.au/product/search?search={q}"),
+            ("PCCaseGear", "https://www.pccasegear.com/search?query={q}"),
+            ("Mwave", "https://www.mwave.com.au/searchresult?w={q}"),
+        ],
+    },
+    "JP": {
+        "currency": "JPY",
+        "multiplier": 162.0,  # FX + 10% consumption tax
+        "retailers": [
+            ("Amazon JP", "https://www.amazon.co.jp/s?k={q}"),
+            ("Tsukumo", "https://shop.tsukumo.co.jp/search/?keyword={q}"),
+            ("Dospara", "https://www.dospara.co.jp/SBR1482/search.html?q={q}"),
+            ("Ark PC", "https://www.ark-pc.co.jp/search/?key={q}"),
+        ],
+    },
+    "SG": {
+        "currency": "SGD",
+        "multiplier": 1.42,  # FX + 9% GST
+        "retailers": [
+            ("Amazon SG", "https://www.amazon.sg/s?k={q}"),
+            ("Dynacore", "https://www.dynacoretech.com/index.php?route=product/search&search={q}"),
+            ("Bizgram", "https://www.bizgram.com/index.php?route=product/search&search={q}"),
+            ("Lazada SG", "https://www.lazada.sg/catalog/?q={q}"),
+        ],
+    },
+    "AE": {
+        "currency": "AED",
+        "multiplier": 3.85,  # FX + 5% VAT
+        "retailers": [
+            ("Amazon.ae", "https://www.amazon.ae/s?k={q}"),
+            ("Microless", "https://uae.microless.com/search/?query={q}"),
+            ("GCC Gamers", "https://gccgamers.com/catalogsearch/result/?q={q}"),
+            ("Gear-up.me", "https://gear-up.me/catalogsearch/result/?q={q}"),
+        ],
+    },
+    "BR": {
+        "currency": "BRL",
+        "multiplier": 6.45,  # FX + import duties
+        "retailers": [
+            ("Amazon BR", "https://www.amazon.com.br/s?k={q}"),
+            ("KaBuM!", "https://www.kabum.com.br/busca/{q}"),
+            ("Pichau", "https://www.pichau.com.br/search?q={q}"),
+            ("TerabyteShop", "https://www.terabyteshop.com.br/busca?str={q}"),
+        ],
+    },
 }
 
 
@@ -500,15 +550,16 @@ def _seed_regional_listings(conn: sqlite3.Connection) -> None:
                 )
                 lid = l_cur.lastrowid
 
-                # Slight retailer spread
+                # Slight retailer spread + occasional regional flash deal on today's price
                 retailer_spread = 1.0 + (idx - 1) * 0.025 + rng.uniform(-0.02, 0.02)
                 base_local = anchor_usd * mult * retailer_spread
+                today_promo = rng.choice([1.0, 1.0, 0.94, 0.91]) if idx == 0 else 1.0
                 walk = 1.0 + rng.uniform(0.01, 0.12)
                 rows = []
                 for days_ago in range(364, -1, -1):
                     day_str = (today - timedelta(days=days_ago)).isoformat()
                     if days_ago == 0:
-                        factor = 1.0
+                        factor = today_promo
                     else:
                         step = rng.uniform(-0.012, 0.011)
                         pull = (1.03 - walk) * 0.03
@@ -516,8 +567,8 @@ def _seed_regional_listings(conn: sqlite3.Connection) -> None:
                         factor = walk
 
                     val = base_local * factor
-                    if currency == "INR":
-                        price = float(round(val / 10.0) * 10 - 1)  # e.g. ₹49,999
+                    if currency in ("INR", "JPY"):
+                        price = float(round(val / 10.0) * 10 - 1)  # e.g. ₹49,999 / ¥89,999
                     else:
                         price = round(round(val) - 0.01, 2)
                     rows.append((lid, max(price, 10.0), day_str, "seeded"))
