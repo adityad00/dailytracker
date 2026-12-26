@@ -6,7 +6,9 @@ const paramProduct = Number(urlParams.get("product") || 0);
 const savedRegion = localStorage.getItem("sp_region") || "US";
 
 const state = {
-  category: paramCategory === "GPU" || paramCategory === "RAM" ? paramCategory : "",
+  category: paramCategory === "GPU" || paramCategory === "RAM" || paramCategory === "SSD" ? paramCategory : "",
+  subcategory: "",
+  gpuFocus: "",
   region: paramRegion || savedRegion,
   search: "",
   dealsOnly: false,
@@ -135,8 +137,103 @@ async function fetchJSON(url, options = {}) {
   return res.json();
 }
 
+function getChartTheme() {
+  const isLight = document.documentElement.getAttribute("data-theme") === "light";
+  return {
+    tick: isLight ? "#52525b" : "#8b8b96",
+    grid: isLight ? "rgba(11,11,14,0.07)" : "rgba(255,255,255,0.045)",
+    baseline: isLight ? "rgba(11,11,14,0.28)" : "rgba(255,255,255,0.22)",
+    legend: isLight ? "#18181b" : "#e4e4e7",
+  };
+}
+
+function getProductArtworkSVG(item) {
+  const name = (item.name || "").toLowerCase();
+  const isRadeon = name.includes("radeon") || name.includes("rx ");
+  const isIntel = name.includes("arc");
+  const isRgb = name.includes("rgb") || name.includes("delta") || name.includes("trident");
+  const accent = isRadeon ? "#ef4444" : isIntel ? "#38bdf8" : "#10b981";
+
+  if (item.category === "SSD") {
+    const sub = (item.subcategory || "").toLowerCase();
+    const specsLower = (item.specs || "").toLowerCase();
+    if (sub === "nvme" || specsLower.includes("nvme")) {
+      return `<svg viewBox="0 0 180 90" fill="none" aria-hidden="true">
+        <rect x="20" y="30" width="140" height="30" rx="4" fill="currentColor" fill-opacity="0.08" stroke="currentColor" stroke-opacity="0.25" />
+        <rect x="30" y="36" width="32" height="18" rx="2" fill="#10b981" fill-opacity="0.25" stroke="#10b981" stroke-opacity="0.6" />
+        <rect x="70" y="36" width="36" height="18" rx="2" fill="currentColor" fill-opacity="0.16" />
+        <rect x="114" y="36" width="34" height="18" rx="2" fill="currentColor" fill-opacity="0.16" />
+        <path d="M16 38h4M16 45h4M16 52h4" stroke="#eab308" stroke-width="2" stroke-linecap="round" />
+      </svg>`;
+    }
+    if (sub === "sata" || specsLower.includes("sata iii")) {
+      return `<svg viewBox="0 0 180 90" fill="none" aria-hidden="true">
+        <rect x="36" y="16" width="108" height="58" rx="7" fill="currentColor" fill-opacity="0.08" stroke="currentColor" stroke-opacity="0.25" />
+        <rect x="48" y="26" width="52" height="8" rx="2" fill="#22d3ee" fill-opacity="0.55" />
+        <rect x="48" y="42" width="84" height="20" rx="3" fill="currentColor" fill-opacity="0.1" />
+        <circle cx="44" cy="22" r="2" fill="currentColor" fill-opacity="0.35" />
+        <circle cx="136" cy="22" r="2" fill="currentColor" fill-opacity="0.35" />
+        <circle cx="44" cy="68" r="2" fill="currentColor" fill-opacity="0.35" />
+        <circle cx="136" cy="68" r="2" fill="currentColor" fill-opacity="0.35" />
+      </svg>`;
+    }
+    return `<svg viewBox="0 0 180 90" fill="none" aria-hidden="true">
+      <rect x="34" y="14" width="112" height="62" rx="7" fill="currentColor" fill-opacity="0.08" stroke="currentColor" stroke-opacity="0.25" />
+      <circle cx="84" cy="45" r="22" stroke="currentColor" stroke-opacity="0.3" stroke-width="1.5" />
+      <circle cx="84" cy="45" r="6" fill="#f59e0b" fill-opacity="0.7" />
+      <path d="M114 28l-14 22" stroke="currentColor" stroke-opacity="0.55" stroke-width="2" stroke-linecap="round" />
+    </svg>`;
+  }
+
+  if (item.category === "RAM") {
+    const barColor = isRgb ? "#10b981" : "rgba(161,161,170,0.55)";
+    const barColor2 = isRgb ? "#22d3ee" : "rgba(161,161,170,0.35)";
+    return `<svg viewBox="0 0 180 90" fill="none" aria-hidden="true">
+      <rect x="20" y="16" width="140" height="22" rx="4" fill="currentColor" fill-opacity="0.08" stroke="currentColor" stroke-opacity="0.22" />
+      <rect x="26" y="18" width="128" height="4" rx="2" fill="${barColor}" />
+      <rect x="34" y="26" width="22" height="8" rx="1.5" fill="currentColor" fill-opacity="0.16" />
+      <rect x="64" y="26" width="22" height="8" rx="1.5" fill="currentColor" fill-opacity="0.16" />
+      <rect x="94" y="26" width="22" height="8" rx="1.5" fill="currentColor" fill-opacity="0.16" />
+      <rect x="124" y="26" width="22" height="8" rx="1.5" fill="currentColor" fill-opacity="0.16" />
+      <path d="M28 38v4M36 38v4M44 38v4M52 38v4M68 38v4M76 38v4M84 38v4M92 38v4M108 38v4M116 38v4M124 38v4M132 38v4M148 38v4" stroke="#eab308" stroke-opacity="0.65" stroke-width="1.5" stroke-linecap="round" />
+      <rect x="20" y="50" width="140" height="22" rx="4" fill="currentColor" fill-opacity="0.08" stroke="currentColor" stroke-opacity="0.22" />
+      <rect x="26" y="52" width="128" height="4" rx="2" fill="${barColor2}" />
+      <rect x="34" y="60" width="22" height="8" rx="1.5" fill="currentColor" fill-opacity="0.16" />
+      <rect x="64" y="60" width="22" height="8" rx="1.5" fill="currentColor" fill-opacity="0.16" />
+      <rect x="94" y="60" width="22" height="8" rx="1.5" fill="currentColor" fill-opacity="0.16" />
+      <rect x="124" y="60" width="22" height="8" rx="1.5" fill="currentColor" fill-opacity="0.16" />
+      <path d="M28 72v4M36 72v4M44 72v4M52 72v4M68 72v4M76 72v4M84 72v4M92 72v4M108 72v4M116 72v4M124 72v4M132 72v4M148 72v4" stroke="#eab308" stroke-opacity="0.65" stroke-width="1.5" stroke-linecap="round" />
+    </svg>`;
+  }
+
+  const isTriple = name.includes("tuf") || name.includes("xtx") || name.includes("7800") || name.includes("qick");
+  const fans = isTriple
+    ? `<circle cx="52" cy="45" r="15" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.5" />
+       <circle cx="52" cy="45" r="4" fill="${accent}" />
+       <circle cx="90" cy="45" r="15" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.5" />
+       <circle cx="90" cy="45" r="4" fill="${accent}" />
+       <circle cx="128" cy="45" r="15" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.5" />
+       <circle cx="128" cy="45" r="4" fill="${accent}" />`
+    : `<circle cx="64" cy="45" r="18" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.5" />
+       <circle cx="64" cy="45" r="5" fill="${accent}" />
+       <circle cx="116" cy="45" r="18" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.5" />
+       <circle cx="116" cy="45" r="5" fill="${accent}" />`;
+
+  return `<svg viewBox="0 0 180 90" fill="none" aria-hidden="true">
+    <rect x="18" y="18" width="144" height="54" rx="8" fill="currentColor" fill-opacity="0.07" stroke="currentColor" stroke-opacity="0.24" stroke-width="1.4" />
+    <path d="M18 32h144M18 58h144" stroke="currentColor" stroke-opacity="0.07" />
+    <rect x="26" y="21" width="38" height="3" rx="1.5" fill="${accent}" />
+    ${fans}
+    <path d="M36 72v6M44 72v6M52 72v6M60 72v6M68 72v6M76 72v6M84 72v6" stroke="#eab308" stroke-opacity="0.65" stroke-width="2" stroke-linecap="round" />
+    <rect x="12" y="14" width="6" height="62" rx="2" fill="currentColor" fill-opacity="0.25" />
+  </svg>`;
+}
+
 function syncCategoryUI() {
   document.querySelectorAll("#topModeSwitcher .mode-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.mode === state.category);
+  });
+  document.querySelectorAll("#heroModeSwitcher .hero-switch-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.mode === state.category);
   });
   document.querySelectorAll(".tabs .tab").forEach((tab) => {
@@ -144,13 +241,89 @@ function syncCategoryUI() {
   });
 
   const reg = REGION_META[state.region] || REGION_META.US;
-  const catText = state.category ? `${state.category}s` : "GPU & RAM";
+  const catText = state.category ? `${state.category}s` : "GPU, RAM & SSD";
   document.getElementById("headerSubtitle").textContent =
     `Daily ${catText} Price Tracker • ${reg.label} (${reg.currency})`;
 
   const dealsPrefix = state.category ? `Top ${state.category} Deals` : "Today's Top Deals";
   document.getElementById("topDealsHeading").textContent =
-    `🔥 ${dealsPrefix} — ${reg.label} (${reg.symbol.trim()})`;
+    `${dealsPrefix} — ${reg.label} (${reg.symbol.trim()})`;
+
+  renderSubFilters();
+}
+
+function renderSubFilters() {
+  const bar = document.getElementById("subFiltersBar");
+  if (!bar) return;
+
+  if (!state.category) {
+    bar.classList.add("hidden");
+    bar.innerHTML = "";
+    return;
+  }
+
+  bar.classList.remove("hidden");
+  if (state.category === "GPU") {
+    bar.innerHTML = `
+      <div class="sub-filter-group">
+        <span class="micro-label">CHIPSET</span>
+        <div class="pill-group" data-subgrp="sub">
+          <button class="pill ${state.subcategory === "" ? "active" : ""}" data-sub="">All</button>
+          <button class="pill ${state.subcategory === "NVIDIA" ? "active" : ""}" data-sub="NVIDIA">NVIDIA</button>
+          <button class="pill ${state.subcategory === "AMD" ? "active" : ""}" data-sub="AMD">AMD</button>
+          <button class="pill ${state.subcategory === "Intel" ? "active" : ""}" data-sub="Intel">Intel</button>
+        </div>
+      </div>
+      <div class="sub-filter-group">
+        <span class="micro-label">FOCUS</span>
+        <div class="pill-group" data-subgrp="focus">
+          <button class="pill ${state.gpuFocus === "" ? "active" : ""}" data-focus="">All</button>
+          <button class="pill ${state.gpuFocus === "performance" ? "active" : ""}" data-focus="performance">Performance</button>
+          <button class="pill ${state.gpuFocus === "memory" ? "active" : ""}" data-focus="memory">Memory (16GB+ VRAM)</button>
+        </div>
+      </div>
+    `;
+  } else if (state.category === "RAM") {
+    bar.innerHTML = `
+      <div class="sub-filter-group">
+        <span class="micro-label">GENERATION</span>
+        <div class="pill-group" data-subgrp="sub">
+          <button class="pill ${state.subcategory === "" ? "active" : ""}" data-sub="">All</button>
+          <button class="pill ${state.subcategory === "DDR5" ? "active" : ""}" data-sub="DDR5">DDR5</button>
+          <button class="pill ${state.subcategory === "DDR4" ? "active" : ""}" data-sub="DDR4">DDR4</button>
+          <button class="pill ${state.subcategory === "DDR3" ? "active" : ""}" data-sub="DDR3">DDR3</button>
+        </div>
+      </div>
+    `;
+  } else if (state.category === "SSD") {
+    bar.innerHTML = `
+      <div class="sub-filter-group">
+        <span class="micro-label">STORAGE TYPE</span>
+        <div class="pill-group" data-subgrp="sub">
+          <button class="pill ${state.subcategory === "" ? "active" : ""}" data-sub="">All</button>
+          <button class="pill ${state.subcategory === "NVMe" ? "active" : ""}" data-sub="NVMe">NVMe (Gen4/5)</button>
+          <button class="pill ${state.subcategory === "SATA" ? "active" : ""}" data-sub="SATA">SATA SSD</button>
+          <button class="pill ${state.subcategory === "Disk" ? "active" : ""}" data-sub="Disk">Disk (HDD)</button>
+        </div>
+      </div>
+    `;
+  }
+
+  bar.querySelectorAll("[data-sub]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.subcategory = btn.dataset.sub;
+      renderSubFilters();
+      loadProducts();
+    });
+  });
+
+  bar.querySelectorAll("[data-focus]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.gpuFocus = btn.dataset.focus;
+      renderSubFilters();
+      loadProducts();
+    });
+  });
 }
 
 async function loadStatus() {
@@ -161,9 +334,12 @@ async function loadStatus() {
   } else if (state.category === "RAM") {
     document.getElementById("kpiTotal").textContent = data.ram_kits;
     document.getElementById("kpiSplit").textContent = "Tracked RAM Kits";
+  } else if (state.category === "SSD") {
+    document.getElementById("kpiTotal").textContent = data.ssds;
+    document.getElementById("kpiSplit").textContent = "NVMe • SATA • Disk";
   } else {
     document.getElementById("kpiTotal").textContent = data.products;
-    document.getElementById("kpiSplit").textContent = `${data.gpus} GPUs • ${data.ram_kits} RAM Kits`;
+    document.getElementById("kpiSplit").textContent = `${data.gpus} GPUs • ${data.ram_kits} RAM • ${data.ssds} SSDs`;
   }
   document.getElementById("kpiListings").textContent = data.listings;
   if (data.recent_logs && data.recent_logs.length > 0) {
@@ -193,13 +369,30 @@ async function loadMarketTrend() {
   badge.textContent = chg.text;
   badge.className = `change-pill ${chg.cls}`;
 
+  const prices = data.prices || [];
+  const highVal = prices.length ? Math.max(...prices) : null;
+  const lowVal = prices.length ? Math.min(...prices) : null;
+  const baseVal = prices.length ? prices[0] : null;
+  const highEl = document.getElementById("chartHighVal");
+  const lowEl = document.getElementById("chartLowVal");
+  const baseEl = document.getElementById("chartBaseVal");
+  if (highEl) highEl.textContent = fmtPrice(highVal, data.currency);
+  if (lowEl) lowEl.textContent = fmtPrice(lowVal, data.currency);
+  if (baseEl) baseEl.textContent = fmtPrice(baseVal, data.currency);
+
   const ctx = document.getElementById("marketChart").getContext("2d");
   if (state.marketChartInstance) state.marketChartInstance.destroy();
 
+  const theme = getChartTheme();
   const lineColor = data.change_amount <= 0 ? "#10b981" : "#ef4444";
-  const grad = ctx.createLinearGradient(0, 0, 0, 220);
-  grad.addColorStop(0, data.change_amount <= 0 ? "rgba(16, 185, 129, 0.28)" : "rgba(239, 68, 68, 0.28)");
-  grad.addColorStop(1, "rgba(11, 15, 25, 0.0)");
+  const grad = ctx.createLinearGradient(0, 0, 0, 240);
+  grad.addColorStop(0, data.change_amount <= 0 ? "rgba(16, 185, 129, 0.28)" : "rgba(239, 68, 68, 0.24)");
+  grad.addColorStop(1, "rgba(0, 0, 0, 0.0)");
+
+  const pointRadii = prices.map((_, idx) =>
+    idx === prices.length - 1 ? 4.5 : prices.length <= 10 ? 3 : 0
+  );
+  const baselineSeries = baseVal !== null ? prices.map(() => baseVal) : [];
 
   state.marketChartInstance = new Chart(ctx, {
     type: "line",
@@ -208,14 +401,26 @@ async function loadMarketTrend() {
       datasets: [
         {
           label: `Avg Best Price (${data.currency})`,
-          data: data.prices,
+          data: prices,
           borderColor: lineColor,
           backgroundColor: grad,
           fill: true,
-          borderWidth: 2.2,
+          borderWidth: 2.3,
           tension: 0.25,
-          pointRadius: data.dates.length <= 10 ? 3 : 0,
+          pointRadius: pointRadii,
+          pointBackgroundColor: lineColor,
+          pointBorderColor: "#fff",
+          pointBorderWidth: 1.5,
           pointHoverRadius: 5,
+        },
+        {
+          label: "Period Baseline",
+          data: baselineSeries,
+          borderColor: theme.baseline,
+          borderWidth: 1.2,
+          borderDash: [5, 5],
+          pointRadius: 0,
+          fill: false,
         },
       ],
     },
@@ -227,21 +432,27 @@ async function loadMarketTrend() {
         legend: { display: false },
         tooltip: {
           callbacks: {
-            label: (c) => `Index Avg: ${fmtPrice(c.parsed.y, data.currency)}`,
+            label: (c) =>
+              c.datasetIndex === 0
+                ? `Index: ${fmtPrice(c.parsed.y, data.currency)}`
+                : `Baseline: ${fmtPrice(c.parsed.y, data.currency)}`,
           },
         },
       },
       scales: {
         x: {
-          ticks: { color: "#9ca3af", maxTicksLimit: 8 },
-          grid: { color: "rgba(255,255,255,0.04)" },
+          ticks: { color: theme.tick, maxTicksLimit: 9 },
+          grid: { display: false },
+          border: { display: false },
         },
         y: {
           ticks: {
-            color: "#9ca3af",
+            color: theme.tick,
+            maxTicksLimit: 6,
             callback: (v) => `${data.currency_symbol}${Number(v).toLocaleString()}`,
           },
-          grid: { color: "rgba(255,255,255,0.06)" },
+          grid: { color: theme.grid },
+          border: { display: false },
         },
       },
     },
@@ -273,6 +484,7 @@ async function loadTopDeals() {
         <span class="badge badge-cat">${item.category}</span>
         <span class="badge ${badgeClass(item.deal_badge)}">${item.deal_badge}</span>
       </div>
+      <div class="deal-media">${getProductArtworkSVG(item)}</div>
       <h3>${item.name}</h3>
       <p class="deal-specs">${item.specs}</p>
       <div class="deal-price-row">
@@ -281,8 +493,8 @@ async function loadTopDeals() {
           <span class="price-strike">${fmtPrice(item.msrp, item.currency)}</span>
           <div class="deal-specs">${diffText} • on <strong>${item.best_retailer || "—"}</strong></div>
         </div>
-        <a href="${item.best_url || "#"}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" onclick="event.stopPropagation()">
-          View Deal ↗
+        <a href="${item.best_url || "#"}" target="_blank" rel="noopener" class="btn btn-inverse btn-sm" onclick="event.stopPropagation()">
+          View <span class="deal-arrow">↗</span>
         </a>
       </div>
     `;
@@ -300,6 +512,9 @@ function getChangeKeyForDays(days) {
 async function loadProducts() {
   const params = new URLSearchParams({ region: state.region, sort: state.sort });
   if (state.category) params.set("category", state.category);
+  if (state.subcategory) params.set("subcategory", state.subcategory);
+  if (state.category === "GPU" && state.gpuFocus === "performance") params.set("perf_tier", "Performance");
+  if (state.category === "GPU" && state.gpuFocus === "memory") params.set("min_vram", "16");
   if (state.search) params.set("search", state.search);
   if (state.dealsOnly) params.set("deals_only", "true");
 
@@ -331,8 +546,13 @@ async function loadProducts() {
         <input type="checkbox" class="compare-check" data-id="${p.id}" ${isChecked ? "checked" : ""} aria-label="Compare ${p.name}" />
       </td>
       <td>
-        <div class="prod-name" data-id="${p.id}">${p.name}</div>
-        <div class="prod-specs"><span class="badge badge-cat">${p.category}</span> ${p.specs}</div>
+        <div class="prod-cell">
+          <div class="prod-thumb">${getProductArtworkSVG(p)}</div>
+          <div>
+            <div class="prod-name" data-id="${p.id}">${p.name}</div>
+            <div class="prod-specs"><span class="badge badge-cat">${p.category}</span> ${p.specs}</div>
+          </div>
+        </div>
       </td>
       <td><strong>${fmtPrice(p.best_price, p.currency)}</strong></td>
       <td>
@@ -351,8 +571,8 @@ async function loadProducts() {
       <td><span class="badge ${badgeClass(p.deal_badge)}">${p.deal_badge}</span></td>
       <td>
         <div class="actions-cell">
-          <button class="btn btn-secondary btn-sm history-btn" data-id="${p.id}">📈 History</button>
-          <a class="btn btn-primary btn-sm" href="${p.best_url || "#"}" target="_blank" rel="noopener">Buy ↗</a>
+          <button class="btn btn-glass btn-sm history-btn" data-id="${p.id}">Chart</button>
+          <a class="btn btn-inverse btn-sm" href="${p.best_url || "#"}" target="_blank" rel="noopener">Buy ↗</a>
           <button class="btn btn-danger btn-sm delete-btn" data-id="${p.id}" title="Remove">✕</button>
         </div>
       </td>
@@ -477,8 +697,8 @@ async function openDetailModal(productId, days = state.modalDays) {
       </div>
       <div class="retailer-actions">
         <input type="number" step="0.01" class="input inline-price-input" value="${r.local_price ?? ""}" aria-label="Update ${r.retailer} local price" />
-        <button class="btn btn-secondary btn-sm save-price-btn">Update (${r.local_currency})</button>
-        <a href="${r.url}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Open ↗</a>
+        <button class="btn btn-glass btn-sm save-price-btn">Update (${r.local_currency})</button>
+        <a href="${r.url}" target="_blank" rel="noopener" class="btn btn-inverse btn-sm">Open ↗</a>
       </div>
     `;
 
@@ -511,12 +731,36 @@ async function refreshAllViews() {
   await Promise.all([loadStatus(), loadMarketTrend(), loadTopDeals(), loadProducts()]);
 }
 
-// Top-level GPU / RAM Mode Switcher (switches entire UI)
-document.querySelectorAll("#topModeSwitcher .mode-btn").forEach((btn) => {
+// Top-level & Hero GPU / RAM Mode Switchers (switches entire UI)
+document.querySelectorAll("#topModeSwitcher .mode-btn, #heroModeSwitcher .hero-switch-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     state.category = btn.dataset.mode;
+    state.subcategory = "";
+    state.gpuFocus = "";
     refreshAllViews();
   });
+});
+
+// Dark / Light Theme Toggle
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  localStorage.setItem("sp_theme", theme);
+  const sun = document.getElementById("themeSunIco");
+  const moon = document.getElementById("themeMoonIco");
+  if (theme === "light") {
+    sun.classList.remove("hidden");
+    moon.classList.add("hidden");
+  } else {
+    sun.classList.add("hidden");
+    moon.classList.remove("hidden");
+  }
+}
+
+applyTheme(localStorage.getItem("sp_theme") || "dark");
+document.getElementById("themeToggleBtn").addEventListener("click", () => {
+  const current = document.documentElement.getAttribute("data-theme") || "dark";
+  applyTheme(current === "dark" ? "light" : "dark");
+  loadMarketTrend();
 });
 
 // Country / Global Selector
@@ -529,9 +773,9 @@ regionSelect.addEventListener("change", (e) => {
 });
 
 // Market Timeframe Controls
-document.querySelectorAll("#marketTimeGroup .pill").forEach((btn) => {
+document.querySelectorAll("#marketTimeGroup .time-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll("#marketTimeGroup .pill").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll("#marketTimeGroup .time-btn").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     state.marketDays = Number(btn.dataset.days);
     state.marketLabel = btn.dataset.label;
@@ -638,6 +882,9 @@ document.getElementById("addProductForm").addEventListener("submit", async (e) =
 document.getElementById("exportCsvBtn").addEventListener("click", async () => {
   const params = new URLSearchParams({ region: state.region, sort: state.sort });
   if (state.category) params.set("category", state.category);
+  if (state.subcategory) params.set("subcategory", state.subcategory);
+  if (state.category === "GPU" && state.gpuFocus === "performance") params.set("perf_tier", "Performance");
+  if (state.category === "GPU" && state.gpuFocus === "memory") params.set("min_vram", "16");
   if (state.search) params.set("search", state.search);
   if (state.dealsOnly) params.set("deals_only", "true");
 
@@ -676,7 +923,7 @@ function updateCompareBar() {
   bar.classList.remove("hidden");
   text.textContent = `${count}/3 selected for comparison`;
   btn.disabled = count < 2;
-  btn.textContent = count >= 2 ? `⚖️ Compare (${count})` : "⚖️ Select 2–3";
+  btn.textContent = count >= 2 ? `Compare (${count})` : "Select 2–3";
 }
 
 async function openCompareModal(days = state.compareDays) {
@@ -874,7 +1121,7 @@ async function loadAlerts() {
       row.className = "retailer-row";
       row.innerHTML = `
         <div class="retailer-meta">
-          <strong>🔥 ${ev.product_name} (${ev.region}) — ${fmtPrice(ev.triggered_price, ev.currency)} on ${ev.retailer}</strong>
+          <strong>${ev.product_name} (${ev.region}) — ${fmtPrice(ev.triggered_price, ev.currency)} on ${ev.retailer}</strong>
           <span class="retailer-status">Target was ${fmtPrice(ev.target_price, ev.currency)} • ${ev.channel} (${ev.delivery_status}) • ${ev.created_at}</span>
         </div>
       `;
@@ -956,11 +1203,32 @@ document.getElementById("checkAlertsBtn").addEventListener("click", async () => 
   const res = await fetchJSON("/api/alerts/check", { method: "POST" });
   showBanner(
     res.count > 0
-      ? `🔥 ${res.count} price-drop alert(s) triggered!`
+      ? `${res.count} price-drop alert(s) triggered.`
       : "Checked all active alerts — none below target yet."
   );
   await loadAlerts();
 });
+
+// Scroll reveal choreography (with reduced-motion & rest-state safety)
+(function initReveal() {
+  const els = document.querySelectorAll(".reveal");
+  if (!("IntersectionObserver" in window) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    els.forEach((el) => el.classList.add("is-visible"));
+    return;
+  }
+  const io = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-visible");
+          io.unobserve(entry.target);
+        }
+      });
+    },
+    { threshold: 0.08 }
+  );
+  els.forEach((el) => io.observe(el));
+})();
 
 // Initial load
 refreshAllViews().then(async () => {

@@ -3,67 +3,99 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SiliconPulse by PixelBugle — Daily GPU &amp; RAM Price Tracker &amp; Deals</title>
+  <title>SiliconPulse® — Daily GPU &amp; RAM Price Index &amp; Deals</title>
   <meta name="description" content="Track daily GPU and RAM prices across Amazon, Newegg, Best Buy, MDComputers &amp; 10+ countries. Compare 1-year price history, all-time lows, and today's top hardware deals." />
   <meta name="keywords" content="GPU price tracker, RAM price tracker, RTX 4070 Super price history, DDR5 RAM deals, PC hardware deals, Amazon GPU deals" />
-  <meta name="theme-color" content="#0b0f19" />
+  <meta name="theme-color" content="#070709" />
   <link rel="canonical" href="https://deals.pixelbugle.com/" />
 
   <!-- Open Graph / Social Preview -->
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://deals.pixelbugle.com/" />
-  <meta property="og:title" content="SiliconPulse — Daily GPU &amp; RAM Price Tracker &amp; Deals" />
+  <meta property="og:title" content="SiliconPulse® — Daily GPU &amp; RAM Price Index &amp; Deals" />
   <meta property="og:description" content="Live stock-style price charts, 1-year history, all-time lows, and top GPU &amp; RAM deals across 10 countries + Global." />
   <meta property="og:site_name" content="PixelBugle Deals" />
 
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="SiliconPulse — Daily GPU &amp; RAM Price Tracker" />
+  <meta name="twitter:title" content="SiliconPulse® — Daily GPU &amp; RAM Price Index" />
   <meta name="twitter:description" content="Compare daily GPU &amp; RAM prices, 1-year trends, and all-time low deals across 10 regions." />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="/static/styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <div class="brand">
-        <span class="brand-icon">⚡</span>
-        <div>
-          <h1>SiliconPulse</h1>
-          <p class="subtitle" id="headerSubtitle">Daily GPU &amp; RAM Price Tracker • Global &amp; Regional Deals</p>
-        </div>
-      </div>
+  <!-- Subtle tactile grain layer -->
+  <svg class="grain-overlay" aria-hidden="true">
+    <filter id="grainFilter">
+      <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="3" stitchTiles="stitch" />
+    </filter>
+    <rect width="100%" height="100%" filter="url(#grainFilter)" />
+  </svg>
 
-      <!-- Top-level GPU / RAM Mode Switcher -->
-      <div class="mode-switcher" id="topModeSwitcher" role="tablist" aria-label="Hardware Mode">
-        <button class="mode-btn active" data-mode="">⚡ All</button>
-        <button class="mode-btn" data-mode="GPU">🎮 GPUs</button>
-        <button class="mode-btn" data-mode="RAM">🧠 RAM</button>
-      </div>
+  <header class="topbar intro-seq" style="--seq:0">
+    <div class="container topbar-inner">
+      <a href="/" class="brand">
+        <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <rect x="1" y="1" width="26" height="26" rx="7" stroke="currentColor" stroke-opacity="0.22" />
+          <path d="M7 17.5L11.5 13L15 16L21 9.5" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="21" cy="9.5" r="2" fill="#10b981" />
+        </svg>
+        <div class="brand-text">
+          <span class="wordmark">SiliconPulse<sup>®</sup></span>
+          <span class="subtitle" id="headerSubtitle">GPU &amp; RAM Price Index</span>
+        </div>
+      </a>
 
       <div class="topbar-actions">
         <select id="regionSelect" class="select region-select" aria-label="Select Country or Global">
-          <option value="US">🇺🇸 United States (USD $)</option>
-          <option value="IN">🇮🇳 India (INR ₹)</option>
-          <option value="UK">🇬🇧 United Kingdom (GBP £)</option>
-          <option value="EU">🇪🇺 Europe (EUR €)</option>
-          <option value="CA">🇨🇦 Canada (CAD CA$)</option>
-          <option value="AU">🇦🇺 Australia (AUD A$)</option>
-          <option value="JP">🇯🇵 Japan (JPY ¥)</option>
-          <option value="SG">🇸🇬 Singapore (SGD S$)</option>
-          <option value="AE">🇦🇪 UAE (AED)</option>
-          <option value="BR">🇧🇷 Brazil (BRL R$)</option>
-          <option value="GLOBAL">🌐 Global (All Regions • USD $)</option>
+          <option value="US">US — USD ($)</option>
+          <option value="IN">IN — INR (₹)</option>
+          <option value="UK">UK — GBP (£)</option>
+          <option value="EU">EU — EUR (€)</option>
+          <option value="CA">CA — CAD (CA$)</option>
+          <option value="AU">AU — AUD (A$)</option>
+          <option value="JP">JP — JPY (¥)</option>
+          <option value="SG">SG — SGD (S$)</option>
+          <option value="AE">AE — AED</option>
+          <option value="BR">BR — BRL (R$)</option>
+          <option value="GLOBAL">Global — USD ($)</option>
         </select>
-        <button id="alertsBtn" class="btn btn-secondary" title="Manage price-drop alerts">
-          🔔 Alerts <span id="alertsCountBadge" class="badge badge-cat">0</span>
+
+        <button id="themeToggleBtn" class="btn btn-glass btn-icon" title="Toggle Dark / Light mode" aria-label="Toggle Dark or Light theme">
+          <svg id="themeSunIco" class="ico hidden" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <circle cx="8" cy="8" r="3" />
+            <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" stroke-linecap="round" />
+          </svg>
+          <svg id="themeMoonIco" class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M13.5 9.8A5.5 5.5 0 0 1 6.2 2.5a5.5 5.5 0 1 0 7.3 7.3Z" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
         </button>
-        <button id="refreshBtn" class="btn btn-secondary" title="Run daily price check across retailers">
+
+        <button id="alertsBtn" class="btn btn-glass" title="Manage price-drop alerts">
+          <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M12 6a4 4 0 1 0-8 0c0 4-1.5 5-1.5 5h11S12 10 12 6Z" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M6.8 13.5a1.5 1.5 0 0 0 2.4 0" stroke-linecap="round" />
+          </svg>
+          <span>Alerts</span>
+          <span id="alertsCountBadge" class="count-chip">0</span>
+        </button>
+
+        <button id="refreshBtn" class="btn btn-glass" title="Run daily price check across retailers">
           <span id="refreshSpinner" class="spinner hidden"></span>
-          🔄 Daily Check
+          <svg class="ico refresh-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.8h-2.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Sync</span>
         </button>
-        <button id="addProductBtn" class="btn btn-primary">+ Track</button>
+
+        <button id="addProductBtn" class="btn btn-inverse">
+          <span>+ Track</span>
+        </button>
       </div>
     </div>
   </header>
@@ -72,85 +104,155 @@
     <!-- Status Banner -->
     <section id="statusBanner" class="status-banner hidden"></section>
 
-    <!-- Summary KPIs -->
-    <section class="kpi-grid" id="kpiGrid">
-      <div class="kpi-card">
-        <span class="kpi-label">Tracked Hardware</span>
-        <strong class="kpi-value" id="kpiTotal">—</strong>
-        <span class="kpi-sub" id="kpiSplit">GPUs &amp; RAM Kits</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Retailer Listings</span>
-        <strong class="kpi-value" id="kpiListings">—</strong>
-        <span class="kpi-sub">Amazon • Newegg • Best Buy • B&amp;H</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Active Deals</span>
-        <strong class="kpi-value accent-green" id="kpiDeals">—</strong>
-        <span class="kpi-sub">Below 30-day avg or All-Time Low</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Last Daily Sync</span>
-        <strong class="kpi-value kpi-small" id="kpiLastSync">Seeded (30d)</strong>
-        <span class="kpi-sub">Auto-runs every 24h</span>
-      </div>
-    </section>
-
-    <!-- Stock-Style Market Price Trend -->
-    <section class="section market-section">
-      <div class="market-card">
-        <div class="market-header">
-          <div>
-            <div class="market-title-row">
-              <h2>📈 Hardware Price Index</h2>
-              <span id="marketCategoryLabel" class="badge badge-cat">All Hardware</span>
-            </div>
-            <div class="market-price-row">
-              <strong id="marketIndexPrice" class="market-index-val">$—</strong>
-              <span id="marketChangeBadge" class="change-pill">—</span>
-              <span id="marketRangeLabel" class="section-hint">Past 1 Month</span>
-            </div>
+    <!-- Open Editorial Hero + Centered Price Index Chart -->
+    <section class="hero-stage">
+      <div class="hero-top-grid">
+        <!-- Top-Left: Current Index + Switcher -->
+        <div class="hero-index-col intro-seq" style="--seq:1">
+          <span class="micro-label">CURRENT INDEX</span>
+          <div class="hero-price-val" id="marketIndexPrice">$—</div>
+          <div class="hero-change-row">
+            <span id="marketChangeBadge" class="change-pill">—</span>
+            <span id="marketRangeLabel" class="hero-range-note">Past 1 Month</span>
           </div>
-          <div class="market-controls">
-            <div class="pill-group" id="marketTimeGroup">
-              <button class="pill" data-days="2" data-label="Today">Today</button>
-              <button class="pill" data-days="7" data-label="1W">1W</button>
-              <button class="pill active" data-days="30" data-label="1M">1M</button>
-              <button class="pill" data-days="365" data-label="1Y">1Y</button>
-            </div>
+          <div class="hero-switcher" id="heroModeSwitcher" role="tablist" aria-label="Switch GPU or RAM">
+            <button class="hero-switch-btn active" data-mode="">
+              <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="2" y="2" width="5" height="5" rx="1" />
+                <rect x="9" y="2" width="5" height="5" rx="1" />
+                <rect x="2" y="9" width="5" height="5" rx="1" />
+                <rect x="9" y="9" width="5" height="5" rx="1" />
+              </svg>
+              <span>All Hardware</span>
+            </button>
+            <button class="hero-switch-btn" data-mode="GPU">
+              <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="1.5" y="4" width="13" height="8" rx="1.5" />
+                <circle cx="5.5" cy="8" r="1.8" />
+                <circle cx="10.5" cy="8" r="1.8" />
+              </svg>
+              <span>GPUs</span>
+            </button>
+            <button class="hero-switch-btn" data-mode="RAM">
+              <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="1.5" y="5" width="13" height="5.5" rx="1" />
+                <path d="M4.5 7v1.5M8 7v1.5M11.5 7v1.5" stroke-linecap="round" />
+              </svg>
+              <span>RAM Kits</span>
+            </button>
+            <button class="hero-switch-btn" data-mode="SSD">
+              <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="2" y="3.5" width="12" height="9" rx="1.5" />
+                <path d="M5 7h4M5 9.5h2" stroke-linecap="round" />
+                <circle cx="11.5" cy="9.5" r="0.8" fill="currentColor" />
+              </svg>
+              <span>SSDs</span>
+            </button>
           </div>
         </div>
-        <div class="market-chart-box">
+
+        <!-- Top-Center: Editorial Headline -->
+        <div class="hero-headline-col intro-seq" style="--seq:2">
+          <div class="micro-label">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span id="marketCategoryLabel">LIVE HARDWARE TELEMETRY • 10 REGIONS</span>
+          </div>
+          <h1 class="hero-title">
+            <span class="line">Track every GPU &amp; RAM drop.</span>
+            <span class="line muted">Buy at the real floor.</span>
+          </h1>
+        </div>
+
+        <!-- Top-Right: Minimal Timeframe Selector -->
+        <div class="hero-time-col intro-seq" style="--seq:1">
+          <div class="time-bracket-group" id="marketTimeGroup" role="group" aria-label="Chart timeframe">
+            <button class="time-btn" data-days="2" data-label="Today">Today</button>
+            <button class="time-btn" data-days="7" data-label="1W">1W</button>
+            <button class="time-btn active" data-days="30" data-label="1M">1M</button>
+            <button class="time-btn" data-days="365" data-label="1Y">1Y</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center: Borderless Chart with High / Low / Baseline -->
+      <figure data-picture class="hero-chart-center intro-seq" style="--seq:3">
+        <div class="chart-callouts">
+          <div class="callout-item">
+            <span class="micro-label">PERIOD HIGH</span>
+            <strong id="chartHighVal" class="callout-val">—</strong>
+          </div>
+          <div class="callout-item">
+            <span class="micro-label">PERIOD LOW</span>
+            <strong id="chartLowVal" class="callout-val accent-green">—</strong>
+          </div>
+          <div class="callout-item">
+            <span class="micro-label">BASELINE</span>
+            <strong id="chartBaseVal" class="callout-val">—</strong>
+          </div>
+        </div>
+        <div class="hero-chart-box">
           <canvas id="marketChart"></canvas>
+        </div>
+      </figure>
+
+      <!-- Bottom: Open 4-Column Stat Strip -->
+      <div class="hero-stats-row intro-seq" style="--seq:4" id="kpiGrid">
+        <div class="hero-stat">
+          <span class="micro-label">TRACKED SKUS</span>
+          <strong class="kpi-num" id="kpiTotal">—</strong>
+          <span class="kpi-meta" id="kpiSplit">GPUs &amp; RAM Kits</span>
+        </div>
+        <div class="hero-stat">
+          <span class="micro-label">LISTINGS</span>
+          <strong class="kpi-num" id="kpiListings">—</strong>
+          <span class="kpi-meta">10 Regional Markets</span>
+        </div>
+        <div class="hero-stat">
+          <span class="micro-label">ACTIVE DEALS</span>
+          <strong class="kpi-num accent-green" id="kpiDeals">—</strong>
+          <span class="kpi-meta">Below 30d avg or ATL</span>
+        </div>
+        <div class="hero-stat">
+          <span class="micro-label">LAST SYNC</span>
+          <strong class="kpi-num kpi-num-sm" id="kpiLastSync">Seeded (1Y)</strong>
+          <span class="kpi-meta">24h auto-scheduler</span>
         </div>
       </div>
     </section>
 
     <!-- Top Deals Spotlight -->
-    <section class="section">
+    <section class="section reveal">
       <div class="section-header">
-        <h2 id="topDealsHeading">🔥 Today's Top Deals</h2>
-        <span class="section-hint" id="topDealsHint">Ranked by regional discount vs. 30-day average, MSRP &amp; all-time lows</span>
+        <div>
+          <span class="micro-label">OPPORTUNITY RADAR</span>
+          <h2 id="topDealsHeading">Today's Top Deals</h2>
+        </div>
+        <span class="section-hint" id="topDealsHint">Ranked by discount vs. 30-day average, MSRP &amp; all-time lows</span>
       </div>
       <div class="deals-grid" id="topDealsGrid"></div>
     </section>
 
     <!-- Full Catalog & Filters -->
-    <section class="section">
-      <div class="controls-bar">
-        <div class="tabs" role="tablist">
-          <button class="tab active" data-category="">All Hardware</button>
-          <button class="tab" data-category="GPU">GPUs</button>
-          <button class="tab" data-category="RAM">RAM Kits</button>
+    <section class="section reveal">
+      <div class="section-header">
+        <div>
+          <span class="micro-label">MARKET LEDGER</span>
+          <h2>Full Hardware Catalog</h2>
         </div>
+      </div>
 
-        <div class="filters">
+      <div id="subFiltersBar" class="sub-filters-bar hidden"></div>
+
+      <div class="controls-bar">
+        <div class="filters" style="width:100%;justify-content:space-between;">
           <input
             type="search"
             id="searchInput"
             class="input"
+            style="min-width:260px;flex:1;max-width:420px;"
             placeholder="Search RTX 4070, DDR5-6000, Corsair..."
           />
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <select id="sortSelect" class="select">
             <option value="deal_score">Sort: Best Deal Score</option>
             <option value="drop_1d">Sort: Biggest Drop (Today)</option>
@@ -163,7 +265,13 @@
             <input type="checkbox" id="dealsOnlyToggle" />
             <span>Deals Only</span>
           </label>
-          <button id="exportCsvBtn" class="btn btn-secondary btn-sm" title="Download current table as CSV">⬇ CSV</button>
+          <button id="exportCsvBtn" class="btn btn-glass btn-sm" title="Download current table as CSV">
+            <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="M8 2.5v7.5m0 0-3-3m3 3 3-3M3 13h10" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>CSV</span>
+          </button>
+          </div>
         </div>
       </div>
 
@@ -171,7 +279,7 @@
         <table class="catalog-table">
           <thead>
             <tr>
-              <th style="width:36px;" title="Select 2-3 items to compare">⚖️</th>
+              <th style="width:40px;" title="Select 2-3 items to compare">Cmp</th>
               <th>Product</th>
               <th>Best Price</th>
               <th>Trend (<span id="tableTrendLabel">1M</span>)</th>
@@ -179,7 +287,7 @@
               <th>30d Avg / MSRP</th>
               <th>All-Time Low</th>
               <th>$/GB</th>
-              <th>Deal</th>
+              <th>Signal</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -189,12 +297,17 @@
     </section>
   </main>
 
+  <footer class="site-footer container">
+    <span>SiliconPulse® by <a href="https://pixelbugle.com" target="_blank" rel="noopener">PixelBugle</a></span>
+    <span class="footer-meta">Daily hardware price telemetry • 10 countries + Global USD index</span>
+  </footer>
+
   <!-- Floating Compare Bar -->
   <div id="compareBar" class="compare-bar hidden">
     <span id="compareBarText">0 selected for comparison</span>
     <div class="compare-bar-actions">
-      <button id="clearCompareBtn" class="btn btn-secondary btn-sm">Clear</button>
-      <button id="openCompareBtn" class="btn btn-primary btn-sm" disabled>⚖️ Compare (2–3)</button>
+      <button id="clearCompareBtn" class="btn btn-glass btn-sm">Clear</button>
+      <button id="openCompareBtn" class="btn btn-inverse btn-sm" disabled>Compare (2–3)</button>
     </div>
   </div>
 
@@ -204,7 +317,8 @@
     <div class="modal-content modal-lg">
       <div class="modal-header">
         <div>
-          <h3>⚖️ Side-by-Side Comparison</h3>
+          <span class="micro-label">SIDE-BY-SIDE</span>
+          <h3>Hardware Comparison</h3>
           <p class="modal-sub" id="compareSubtitle">Comparing selected hardware</p>
         </div>
         <button class="icon-btn" data-close="compareModal" aria-label="Close">✕</button>
@@ -237,13 +351,13 @@
     <div class="modal-content modal-lg">
       <div class="modal-header">
         <div>
-          <span class="badge badge-cat" id="detailCategory">GPU</span>
+          <span class="tag-pill" id="detailCategory">GPU</span>
           <h3 id="detailTitle">Product Name</h3>
           <p class="modal-sub" id="detailSpecs"></p>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
-          <button id="detailAlertBtn" class="btn btn-secondary btn-sm" title="Set target price alert">🔔 Set Alert</button>
-          <button id="shareProductBtn" class="btn btn-secondary btn-sm" title="Copy shareable link">🔗 Share</button>
+          <button id="detailAlertBtn" class="btn btn-glass btn-sm" title="Set target price alert">Set Alert</button>
+          <button id="shareProductBtn" class="btn btn-glass btn-sm" title="Copy shareable link">Share</button>
           <button class="icon-btn" data-close="detailModal" aria-label="Close">✕</button>
         </div>
       </div>
@@ -253,7 +367,7 @@
       <div class="chart-card">
         <div class="chart-header">
           <div>
-            <h4>Price History (USD)</h4>
+            <h4>Price History</h4>
             <span id="detailChangeBadge" class="change-pill"></span>
           </div>
           <div class="pill-group" id="modalTimeGroup">
@@ -281,7 +395,8 @@
     <div class="modal-content modal-lg">
       <div class="modal-header">
         <div>
-          <h3>🔔 Price-Drop Alerts</h3>
+          <span class="micro-label">WATCHLIST</span>
+          <h3>Price-Drop Alerts</h3>
           <p class="modal-sub">Get notified via In-App, Discord, Telegram, or Email when a price hits your target</p>
         </div>
         <button class="icon-btn" data-close="alertsModal" aria-label="Close">✕</button>
@@ -296,17 +411,17 @@
           <label>
             Region
             <select id="alertRegionSelect" name="region" class="select" required>
-              <option value="US">🇺🇸 United States (USD)</option>
-              <option value="IN">🇮🇳 India (INR)</option>
-              <option value="UK">🇬🇧 United Kingdom (GBP)</option>
-              <option value="EU">🇪🇺 Europe (EUR)</option>
-              <option value="CA">🇨🇦 Canada (CAD)</option>
-              <option value="AU">🇦🇺 Australia (AUD)</option>
-              <option value="JP">🇯🇵 Japan (JPY)</option>
-              <option value="SG">🇸🇬 Singapore (SGD)</option>
-              <option value="AE">🇦🇪 UAE (AED)</option>
-              <option value="BR">🇧🇷 Brazil (BRL)</option>
-              <option value="GLOBAL">🌐 Global (USD)</option>
+              <option value="US">US — USD</option>
+              <option value="IN">IN — INR</option>
+              <option value="UK">UK — GBP</option>
+              <option value="EU">EU — EUR</option>
+              <option value="CA">CA — CAD</option>
+              <option value="AU">AU — AUD</option>
+              <option value="JP">JP — JPY</option>
+              <option value="SG">SG — SGD</option>
+              <option value="AE">AE — AED</option>
+              <option value="BR">BR — BRL</option>
+              <option value="GLOBAL">Global — USD</option>
             </select>
           </label>
         </div>
@@ -330,8 +445,8 @@
           <input type="text" id="alertDestInput" name="destination" class="input" placeholder="https://discord.com/api/webhooks/..." />
         </label>
         <div class="form-actions">
-          <button type="button" id="checkAlertsBtn" class="btn btn-secondary">⚡ Check Alerts Now</button>
-          <button type="submit" class="btn btn-primary">+ Create Alert</button>
+          <button type="button" id="checkAlertsBtn" class="btn btn-glass">Check Alerts Now</button>
+          <button type="submit" class="btn btn-inverse">+ Create Alert</button>
         </div>
       </form>
 
@@ -352,7 +467,10 @@
     <div class="modal-backdrop" data-close="addModal"></div>
     <div class="modal-content">
       <div class="modal-header">
-        <h3>Track New GPU or RAM</h3>
+        <div>
+          <span class="micro-label">NEW LISTING</span>
+          <h3>Track GPU or RAM</h3>
+        </div>
         <button class="icon-btn" data-close="addModal" aria-label="Close">✕</button>
       </div>
       <form id="addProductForm" class="form-grid">
@@ -370,6 +488,7 @@
             <select name="category" class="select" required>
               <option value="GPU">GPU</option>
               <option value="RAM">RAM</option>
+              <option value="SSD">SSD / Disk</option>
             </select>
           </label>
         </div>
@@ -391,16 +510,16 @@
           <label>
             Region / Country
             <select name="region" class="select" required>
-              <option value="US">🇺🇸 United States (USD)</option>
-              <option value="IN">🇮🇳 India (INR)</option>
-              <option value="UK">🇬🇧 United Kingdom (GBP)</option>
-              <option value="EU">🇪🇺 Europe (EUR)</option>
-              <option value="CA">🇨🇦 Canada (CAD)</option>
-              <option value="AU">🇦🇺 Australia (AUD)</option>
-              <option value="JP">🇯🇵 Japan (JPY)</option>
-              <option value="SG">🇸🇬 Singapore (SGD)</option>
-              <option value="AE">🇦🇪 UAE (AED)</option>
-              <option value="BR">🇧🇷 Brazil (BRL)</option>
+              <option value="US">US — USD</option>
+              <option value="IN">IN — INR</option>
+              <option value="UK">UK — GBP</option>
+              <option value="EU">EU — EUR</option>
+              <option value="CA">CA — CAD</option>
+              <option value="AU">AU — AUD</option>
+              <option value="JP">JP — JPY</option>
+              <option value="SG">SG — SGD</option>
+              <option value="AE">AE — AED</option>
+              <option value="BR">BR — BRL</option>
             </select>
           </label>
           <label>
@@ -417,8 +536,8 @@
           <input type="url" name="url" class="input" required placeholder="https://www.amazon.com/dp/..." />
         </label>
         <div class="form-actions">
-          <button type="button" class="btn btn-secondary" data-close="addModal">Cancel</button>
-          <button type="submit" class="btn btn-primary">Add to Tracker</button>
+          <button type="button" class="btn btn-glass" data-close="addModal">Cancel</button>
+          <button type="submit" class="btn btn-inverse">Add to Tracker</button>
         </div>
       </form>
     </div>

@@ -27,9 +27,9 @@ def test_seeded_products_and_deals(client: TestClient):
     res = client.get("/api/products")
     assert res.status_code == 200
     data = res.json()
-    assert data["count"] >= 12
+    assert data["count"] >= 18
     categories = {p["category"] for p in data["products"]}
-    assert categories == {"GPU", "RAM"}
+    assert categories == {"GPU", "RAM", "SSD"}
 
     deals_res = client.get("/api/deals?limit=4")
     assert deals_res.status_code == 200
@@ -214,3 +214,20 @@ def test_price_alerts_flow(client: TestClient):
     del_res = client.delete(f"/api/alerts/{alert_id}")
     assert del_res.status_code == 200
     assert del_res.json()["deleted"] is True
+
+
+def test_subfilters_for_gpu_ram_ssd(client: TestClient):
+    for gen in ("DDR3", "DDR4", "DDR5"):
+        r = client.get(f"/api/products?category=RAM&subcategory={gen}")
+        assert r.status_code == 200
+        assert len(r.json()["products"]) >= 1
+
+    for sub in ("NVMe", "SATA", "Disk"):
+        r = client.get(f"/api/products?category=SSD&subcategory={sub}")
+        assert r.status_code == 200
+        assert len(r.json()["products"]) >= 2
+
+    amd = client.get("/api/products?category=GPU&subcategory=AMD&min_vram=16")
+    assert amd.status_code == 200
+    assert len(amd.json()["products"]) >= 2
+    assert all(p["capacity_gb"] >= 16 for p in amd.json()["products"])

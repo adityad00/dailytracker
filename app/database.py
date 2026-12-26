@@ -34,7 +34,9 @@ def init_db() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
                 brand TEXT NOT NULL,
-                category TEXT NOT NULL CHECK (category IN ('GPU', 'RAM')),
+                category TEXT NOT NULL CHECK (category IN ('GPU', 'RAM', 'SSD')),
+                subcategory TEXT NOT NULL DEFAULT '',
+                perf_tier TEXT NOT NULL DEFAULT '',
                 specs TEXT NOT NULL,
                 capacity_gb REAL NOT NULL,
                 msrp REAL NOT NULL,
@@ -103,6 +105,7 @@ def init_db() -> None:
             """
         )
 
+        _migrate_products_table(conn)
         _migrate_retailer_listings(conn)
 
         count = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]
@@ -111,6 +114,7 @@ def init_db() -> None:
         else:
             _backfill_year_history(conn)
 
+        _seed_extra_categories(conn)
         _seed_regional_listings(conn)
 
 
@@ -305,15 +309,20 @@ def _seed_initial_data(conn: sqlite3.Connection) -> None:
     today = date.today()
 
     for item in catalog:
+        sub, tier = _infer_sub_and_tier(
+            item["category"], item["name"], item["specs"], float(item["capacity_gb"])
+        )
         cur = conn.execute(
             """
-            INSERT INTO products (name, brand, category, specs, capacity_gb, msrp)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO products (name, brand, category, subcategory, perf_tier, specs, capacity_gb, msrp)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 item["name"],
                 item["brand"],
                 item["category"],
+                sub,
+                tier,
                 item["specs"],
                 item["capacity_gb"],
                 item["msrp"],
@@ -405,6 +414,295 @@ def _backfill_year_history(conn: sqlite3.Connection) -> None:
             """,
             rows,
         )
+
+
+def _infer_sub_and_tier(category: str, name: str, specs: str, capacity_gb: float) -> tuple[str, str]:
+    text = f"{name} {specs}".lower()
+    if category == "GPU":
+        if "radeon" in text or "rx " in text:
+            sub = "AMD"
+        elif "arc" in text or "intel" in text:
+            sub = "Intel"
+        else:
+            sub = "NVIDIA"
+        tier = "Performance" if capacity_gb >= 16 else "Mainstream"
+        return sub, tier
+    if category == "RAM":
+        if "ddr3" in text:
+            sub = "DDR3"
+        elif "ddr4" in text:
+            sub = "DDR4"
+        else:
+            sub = "DDR5"
+        tier = "Performance" if capacity_gb >= 32 else "Mainstream"
+        return sub, tier
+    if category == "SSD":
+        if "nvme" in text or "gen4" in text or "gen5" in text:
+            sub = "NVMe"
+        elif "sata" in text:
+            sub = "SATA"
+        else:
+            sub = "Disk"
+        tier = "Performance" if sub == "NVMe" else "Mainstream"
+        return sub, tier
+    return "", ""
+
+
+def _migrate_products_table(conn: sqlite3.Connection) -> None:
+    """Upgrade existing products table to allow SSD category, subcategory, and perf_tier."""
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(products)").fetchall()]
+    if "subcategory" in cols and "perf_tier" in cols:
+        return
+
+    conn.execute("PRAGMA foreign_keys = OFF;")
+    existing = conn.execute("SELECT id, name, brand, category, specs, capacity_gb, msrp, image_url, created_at FROM products").fetchall()
+    conn.executescript(
+        """
+        CREATE TABLE products_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            brand TEXT NOT NULL,
+            category TEXT NOT NULL CHECK (category IN ('GPU', 'RAM', 'SSD')),
+            subcategory TEXT NOT NULL DEFAULT '',
+            perf_tier TEXT NOT NULL DEFAULT '',
+            specs TEXT NOT NULL,
+            capacity_gb REAL NOT NULL,
+            msrp REAL NOT NULL,
+            image_url TEXT DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        """
+    )
+    for r in existing:
+        sub, tier = _infer_sub_and_tier(r["category"], r["name"], r["specs"], float(r["capacity_gb"]))
+        conn.execute(
+            """
+            INSERT INTO products_new (id, name, brand, category, subcategory, perf_tier, specs, capacity_gb, msrp, image_url, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (r["id"], r["name"], r["brand"], r["category"], sub, tier, r["specs"], r["capacity_gb"], r["msrp"], r["image_url"], r["created_at"]),
+        )
+    conn.executescript(
+        """
+        DROP TABLE products;
+        ALTER TABLE products_new RENAME TO products;
+        """
+    )
+    conn.execute("PRAGMA foreign_keys = ON;")
+
+
+def _seed_extra_categories(conn: sqlite3.Connection) -> None:
+    """Seed DDR3 RAM kits and SSDs (NVMe, SATA, Disk) if not yet present."""
+    extra_catalog = [
+        # DDR3 RAM
+        {
+            "name": "Corsair Vengeance Pro 16GB (2x8GB) DDR3-1600 CL9",
+            "brand": "Corsair",
+            "category": "RAM",
+            "subcategory": "DDR3",
+            "perf_tier": "Mainstream",
+            "specs": "16GB (2x8GB) • DDR3-1600 • CL9 • Legacy Desktop",
+            "capacity_gb": 16.0,
+            "msrp": 54.99,
+            "base_prices": {"Amazon": 34.99, "Newegg": 36.99, "Best Buy": 39.99, "B&H": 35.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=Corsair+Vengeance+16GB+DDR3+1600",
+                "Newegg": "https://www.newegg.com/p/pl?d=16GB+DDR3+1600",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=DDR3+16GB",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=16GB+DDR3+1600",
+            },
+        },
+        {
+            "name": "G.Skill Ripjaws X 16GB (2x8GB) DDR3-1866 CL10",
+            "brand": "G.Skill",
+            "category": "RAM",
+            "subcategory": "DDR3",
+            "perf_tier": "Mainstream",
+            "specs": "16GB (2x8GB) • DDR3-1866 • CL10 • XMP",
+            "capacity_gb": 16.0,
+            "msrp": 59.99,
+            "base_prices": {"Amazon": 37.99, "Newegg": 35.99, "Best Buy": 42.99, "B&H": 38.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=G.Skill+Ripjaws+X+16GB+DDR3",
+                "Newegg": "https://www.newegg.com/p/pl?d=G.Skill+16GB+DDR3",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=DDR3+RAM",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=DDR3+16GB",
+            },
+        },
+        # SSDs: NVMe (Gen4 & Gen5)
+        {
+            "name": "Samsung 990 PRO 2TB PCIe 4.0 NVMe M.2 SSD",
+            "brand": "Samsung",
+            "category": "SSD",
+            "subcategory": "NVMe",
+            "perf_tier": "Performance",
+            "specs": "2TB • NVMe PCIe Gen4 • 7,450 MB/s • M.2 2280",
+            "capacity_gb": 2000.0,
+            "msrp": 189.99,
+            "base_prices": {"Amazon": 159.99, "Newegg": 164.99, "Best Buy": 169.99, "B&H": 162.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=Samsung+990+PRO+2TB",
+                "Newegg": "https://www.newegg.com/p/pl?d=Samsung+990+PRO+2TB",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=Samsung+990+PRO+2TB",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=Samsung+990+PRO+2TB",
+            },
+        },
+        {
+            "name": "Crucial T700 2TB PCIe 5.0 NVMe M.2 SSD",
+            "brand": "Crucial",
+            "category": "SSD",
+            "subcategory": "NVMe",
+            "perf_tier": "Performance",
+            "specs": "2TB • NVMe PCIe Gen5 • 12,400 MB/s • M.2 2280",
+            "capacity_gb": 2000.0,
+            "msrp": 299.99,
+            "base_prices": {"Amazon": 249.99, "Newegg": 254.99, "Best Buy": 269.99, "B&H": 259.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=Crucial+T700+2TB+Gen5",
+                "Newegg": "https://www.newegg.com/p/pl?d=Crucial+T700+2TB",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=Crucial+T700+2TB",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=Crucial+T700+2TB",
+            },
+        },
+        {
+            "name": "WD_BLACK SN850X 1TB PCIe 4.0 NVMe M.2 SSD",
+            "brand": "Western Digital",
+            "category": "SSD",
+            "subcategory": "NVMe",
+            "perf_tier": "Performance",
+            "specs": "1TB • NVMe PCIe Gen4 • 7,300 MB/s • Gaming",
+            "capacity_gb": 1000.0,
+            "msrp": 109.99,
+            "base_prices": {"Amazon": 79.99, "Newegg": 82.99, "Best Buy": 89.99, "B&H": 84.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=WD+BLACK+SN850X+1TB",
+                "Newegg": "https://www.newegg.com/p/pl?d=SN850X+1TB",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=SN850X+1TB",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=SN850X+1TB",
+            },
+        },
+        # SSDs: SATA
+        {
+            "name": "Samsung 870 EVO 2TB 2.5-inch SATA III SSD",
+            "brand": "Samsung",
+            "category": "SSD",
+            "subcategory": "SATA",
+            "perf_tier": "Mainstream",
+            "specs": "2TB • SATA III 6Gb/s • 560 MB/s • 2.5-inch",
+            "capacity_gb": 2000.0,
+            "msrp": 169.99,
+            "base_prices": {"Amazon": 139.99, "Newegg": 144.99, "Best Buy": 149.99, "B&H": 142.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=Samsung+870+EVO+2TB",
+                "Newegg": "https://www.newegg.com/p/pl?d=Samsung+870+EVO+2TB",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=Samsung+870+EVO+2TB",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=Samsung+870+EVO+2TB",
+            },
+        },
+        {
+            "name": "Crucial MX500 1TB 2.5-inch SATA III SSD",
+            "brand": "Crucial",
+            "category": "SSD",
+            "subcategory": "SATA",
+            "perf_tier": "Mainstream",
+            "specs": "1TB • SATA III 6Gb/s • 560 MB/s • DRAM Cache",
+            "capacity_gb": 1000.0,
+            "msrp": 89.99,
+            "base_prices": {"Amazon": 69.99, "Newegg": 71.99, "Best Buy": 74.99, "B&H": 72.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=Crucial+MX500+1TB",
+                "Newegg": "https://www.newegg.com/p/pl?d=Crucial+MX500+1TB",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=Crucial+MX500+1TB",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=Crucial+MX500+1TB",
+            },
+        },
+        # Disk (HDD / High-Capacity 3.5" Disk)
+        {
+            "name": "Seagate IronWolf 4TB NAS 3.5-inch SATA Disk",
+            "brand": "Seagate",
+            "category": "SSD",
+            "subcategory": "Disk",
+            "perf_tier": "Mainstream",
+            "specs": "4TB • 3.5-inch Disk • 5400 RPM • CMR NAS",
+            "capacity_gb": 4000.0,
+            "msrp": 119.99,
+            "base_prices": {"Amazon": 94.99, "Newegg": 97.99, "Best Buy": 104.99, "B&H": 96.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=Seagate+IronWolf+4TB",
+                "Newegg": "https://www.newegg.com/p/pl?d=Seagate+IronWolf+4TB",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=Seagate+IronWolf+4TB",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=Seagate+IronWolf+4TB",
+            },
+        },
+        {
+            "name": "WD Black 4TB Performance 3.5-inch Desktop Disk",
+            "brand": "Western Digital",
+            "category": "SSD",
+            "subcategory": "Disk",
+            "perf_tier": "Mainstream",
+            "specs": "4TB • 3.5-inch Disk • 7200 RPM • 256MB Cache",
+            "capacity_gb": 4000.0,
+            "msrp": 149.99,
+            "base_prices": {"Amazon": 124.99, "Newegg": 127.99, "Best Buy": 134.99, "B&H": 126.99},
+            "urls": {
+                "Amazon": "https://www.amazon.com/s?k=WD+Black+4TB+Desktop+HDD",
+                "Newegg": "https://www.newegg.com/p/pl?d=WD+Black+4TB",
+                "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st=WD+Black+4TB",
+                "B&H": "https://www.bhphotovideo.com/c/search?q=WD+Black+4TB",
+            },
+        },
+    ]
+
+    rng = random.Random(777)
+    today = date.today()
+    for item in extra_catalog:
+        exists = conn.execute("SELECT id FROM products WHERE name = ?", (item["name"],)).fetchone()
+        if exists:
+            continue
+        cur = conn.execute(
+            """
+            INSERT INTO products (name, brand, category, subcategory, perf_tier, specs, capacity_gb, msrp)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                item["name"],
+                item["brand"],
+                item["category"],
+                item["subcategory"],
+                item["perf_tier"],
+                item["specs"],
+                item["capacity_gb"],
+                item["msrp"],
+            ),
+        )
+        pid = cur.lastrowid
+        for retailer, base_price in item["base_prices"].items():
+            l_cur = conn.execute(
+                """
+                INSERT INTO retailer_listings (product_id, retailer, region, currency, url, in_stock, last_status, last_checked)
+                VALUES (?, ?, 'US', 'USD', ?, 1, 'seeded', datetime('now'))
+                """,
+                (pid, retailer, item["urls"][retailer]),
+            )
+            lid = l_cur.lastrowid
+            walk = 1.0 + rng.uniform(0.01, 0.12)
+            rows = []
+            for days_ago in range(364, -1, -1):
+                day_str = (today - timedelta(days=days_ago)).isoformat()
+                if days_ago == 0:
+                    factor = 1.0
+                else:
+                    step = rng.uniform(-0.012, 0.011)
+                    pull = (1.03 - walk) * 0.03
+                    walk = max(0.85, min(1.25, walk + step + pull))
+                    factor = walk
+                val = base_price * factor
+                cents_price = round(round(val) - 0.01, 2)
+                rows.append((lid, max(cents_price, 14.99), day_str, "seeded"))
+            conn.executemany(
+                "INSERT INTO price_history (listing_id, price, recorded_date, source) VALUES (?, ?, ?, ?)",
+                rows,
+            )
 
 
 def _migrate_retailer_listings(conn: sqlite3.Connection) -> None:

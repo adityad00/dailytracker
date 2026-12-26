@@ -82,7 +82,9 @@ class RetailerInput(BaseModel):
 class ProductCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=160)
     brand: str = Field(..., min_length=1, max_length=60)
-    category: Literal["GPU", "RAM"]
+    category: Literal["GPU", "RAM", "SSD"]
+    subcategory: str = ""
+    perf_tier: str = ""
     specs: str = Field(..., min_length=2, max_length=200)
     capacity_gb: float = Field(..., gt=0)
     msrp: float = Field(..., gt=0)
@@ -149,7 +151,10 @@ async def serve_index():
 
 @app.get("/api/products")
 def list_products(
-    category: Optional[Literal["GPU", "RAM"]] = None,
+    category: Optional[Literal["GPU", "RAM", "SSD"]] = None,
+    subcategory: Optional[str] = None,
+    perf_tier: Optional[str] = None,
+    min_vram: Optional[float] = None,
     region: RegionType = "US",
     search: Optional[str] = None,
     deals_only: bool = False,
@@ -161,6 +166,15 @@ def list_products(
         if category:
             query += " AND category = ?"
             params.append(category)
+        if subcategory:
+            query += " AND LOWER(subcategory) = ?"
+            params.append(subcategory.lower())
+        if perf_tier:
+            query += " AND LOWER(perf_tier) = ?"
+            params.append(perf_tier.lower())
+        if min_vram is not None:
+            query += " AND capacity_gb >= ?"
+            params.append(min_vram)
         if search:
             query += " AND (LOWER(name) LIKE ? OR LOWER(brand) LIKE ? OR LOWER(specs) LIKE ?)"
             term = f"%{search.lower()}%"
@@ -191,7 +205,7 @@ def list_products(
 @app.get("/api/deals")
 def get_top_deals(
     limit: int = Query(6, ge=1, le=20),
-    category: Optional[Literal["GPU", "RAM"]] = None,
+    category: Optional[Literal["GPU", "RAM", "SSD"]] = None,
     region: RegionType = "US",
 ):
     with get_conn() as conn:
@@ -208,7 +222,7 @@ def get_top_deals(
 @app.get("/api/market-trend")
 def market_trend(
     days: int = Query(30, ge=2, le=365),
-    category: Optional[Literal["GPU", "RAM"]] = None,
+    category: Optional[Literal["GPU", "RAM", "SSD"]] = None,
     region: RegionType = "US",
 ):
     with get_conn() as conn:
@@ -441,6 +455,7 @@ def get_status():
         product_count = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]
         gpu_count = conn.execute("SELECT COUNT(*) FROM products WHERE category = 'GPU'").fetchone()[0]
         ram_count = conn.execute("SELECT COUNT(*) FROM products WHERE category = 'RAM'").fetchone()[0]
+        ssd_count = conn.execute("SELECT COUNT(*) FROM products WHERE category = 'SSD'").fetchone()[0]
         listing_count = conn.execute("SELECT COUNT(*) FROM retailer_listings").fetchone()[0]
         logs = [
             dict(r)
@@ -452,6 +467,7 @@ def get_status():
         "products": product_count,
         "gpus": gpu_count,
         "ram_kits": ram_count,
+        "ssds": ssd_count,
         "listings": listing_count,
         "recent_logs": logs,
     }

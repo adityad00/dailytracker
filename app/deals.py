@@ -256,6 +256,8 @@ def compute_product_summary(
         "name": product_row["name"],
         "brand": product_row["brand"],
         "category": product_row["category"],
+        "subcategory": product_row["subcategory"] if "subcategory" in product_row.keys() else "",
+        "perf_tier": product_row["perf_tier"] if "perf_tier" in product_row.keys() else "",
         "specs": product_row["specs"],
         "capacity_gb": capacity_gb,
         "region": region,
@@ -366,10 +368,10 @@ def get_market_trend(
     target_currency = REGION_CURRENCY.get(region, "USD")
     target_symbol = CURRENCY_META[target_currency]["symbol"]
 
-    cat_filter = "AND p.category = ?" if category in ("GPU", "RAM") else ""
+    cat_filter = "AND p.category = ?" if category in ("GPU", "RAM", "SSD") else ""
 
     if region == "GLOBAL":
-        params: tuple = (category,) if category in ("GPU", "RAM") else ()
+        params: tuple = (category,) if category in ("GPU", "RAM", "SSD") else ()
         rows = conn.execute(
             f"""
             SELECT ph.recorded_date, rl.product_id, rl.currency, MIN(ph.price) AS best_p
@@ -399,7 +401,7 @@ def get_market_trend(
             if day_prod[d]
         ]
     else:
-        params_r: tuple = (region, category) if category in ("GPU", "RAM") else (region,)
+        params_r: tuple = (region, category) if category in ("GPU", "RAM", "SSD") else (region,)
         rows = conn.execute(
             f"""
             SELECT recorded_date, ROUND(AVG(best_price), 2) AS index_price
