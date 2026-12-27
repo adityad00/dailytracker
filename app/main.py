@@ -178,6 +178,15 @@ def _page_meta(request: Request) -> PageMeta:
 BOT_UA_MARKERS = ("bot", "crawl", "spider", "slurp", "bingpreview", "headless", "curl/", "wget/")
 
 
+def _extract_visitor_country(request: Request) -> str:
+    """Read visitor ISO country code from Cloudflare / proxy headers."""
+    for header in ("CF-IPCountry", "X-Country-Code", "CloudFront-Viewer-Country", "X-Vercel-IP-Country"):
+        val = request.headers.get(header, "").strip().upper()
+        if val and val not in ("XX", "T1", "UNKNOWN") and len(val) <= 8:
+            return val
+    return "Unknown"
+
+
 def _record_page_view(request: Request) -> None:
     """Record a privacy-preserving page view (hashed IP, bots excluded)."""
     if request.method != "GET":
@@ -192,6 +201,7 @@ def _record_page_view(request: Request) -> None:
     visit_date = date.today().isoformat()
     salt = os.environ.get("ADMIN_SECRET", "sp-salt")
     visitor_hash = hashlib.sha256(f"{visit_date}:{ip_str}:{salt}".encode("utf-8")).hexdigest()[:16]
+    country = _extract_visitor_country(request)
 
     q = str(request.url.query or "").strip()
     path_label = f"/?{q[:120]}" if q else "/"
@@ -200,10 +210,10 @@ def _record_page_view(request: Request) -> None:
         with get_conn() as conn:
             conn.execute(
                 """
-                INSERT INTO page_views (visit_date, path, visitor_hash, user_agent)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO page_views (visit_date, path, visitor_hash, country, user_agent)
+                VALUES (?, ?, ?, ?, ?)
                 """,
-                (visit_date, path_label, visitor_hash, ua[:120]),
+                (visit_date, path_label, visitor_hash, country, ua[:120]),
             )
     except Exception:
         pass
@@ -645,6 +655,20 @@ def get_admin_visitors():
                 (week_ago_str,),
             ).fetchall()
         ]
+        top_countries = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT country, COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS unique_visitors
+                FROM page_views
+                WHERE visit_date >= ?
+                GROUP BY country
+                ORDER BY views DESC
+                LIMIT 10
+                """,
+                (week_ago_str,),
+            ).fetchall()
+        ]
     return {
         "today_views": today_row["views"],
         "today_unique": today_row["uniq"],
@@ -654,4 +678,5 @@ def get_admin_visitors():
         "total_unique": total_row["uniq"],
         "daily": daily,
         "top_paths": top_paths,
+        "top_countries": top_countries,
     }

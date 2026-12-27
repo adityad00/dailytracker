@@ -109,6 +109,7 @@ def init_db() -> None:
                 visit_date TEXT NOT NULL,
                 path TEXT NOT NULL,
                 visitor_hash TEXT NOT NULL,
+                country TEXT NOT NULL DEFAULT 'Unknown',
                 user_agent TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
@@ -119,6 +120,7 @@ def init_db() -> None:
         _migrate_products_table(conn)
         _migrate_retailer_listings(conn)
         _migrate_price_alerts(conn)
+        _migrate_page_views(conn)
 
         count = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]
         if count == 0:
@@ -813,6 +815,13 @@ def _seed_product_images(conn: sqlite3.Connection) -> None:
         WHERE category = 'RAM'
         """
     )
+
+
+def _migrate_page_views(conn: sqlite3.Connection) -> None:
+    """Add country column to page_views if missing."""
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(page_views)").fetchall()]
+    if "country" not in cols:
+        conn.execute("ALTER TABLE page_views ADD COLUMN country TEXT NOT NULL DEFAULT 'Unknown'")
 
 
 def _migrate_price_alerts(conn: sqlite3.Connection) -> None:

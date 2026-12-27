@@ -61,6 +61,10 @@
           <h4 style="margin-bottom:8px;">Top Pages (7d)</h4>
           <div id="visPathsList" class="retailer-list"></div>
         </div>
+        <div>
+          <h4 style="margin-bottom:8px;">Top Countries (7d)</h4>
+          <div id="visCountriesList" class="retailer-list"></div>
+        </div>
       </div>
     </section>
 
@@ -182,6 +186,12 @@
         pathsEl.innerHTML = v.top_paths.length
           ? v.top_paths.map((p) => `<div class="retailer-row"><span>${escapeHtml(p.path)}</span><strong>${Number(p.views)}</strong></div>`).join("")
           : `<div class="retailer-row"><span class="retailer-status">No pages recorded yet.</span></div>`;
+
+        const countriesEl = document.getElementById("visCountriesList");
+        const countries = v.top_countries || [];
+        countriesEl.innerHTML = countries.length
+          ? countries.map((c) => `<div class="retailer-row"><span>${escapeHtml(c.country)}</span><strong>${Number(c.views)} views (${Number(c.unique_visitors)} unique)</strong></div>`).join("")
+          : `<div class="retailer-row"><span class="retailer-status">No countries recorded yet.</span></div>`;
       } catch (err) {
         showBanner(`Visitors load failed: ${err.message}`);
       }

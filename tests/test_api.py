@@ -534,10 +534,10 @@ def test_admin_ip_allowlist_from_file_and_env(
 def test_admin_visitors_analytics(client: TestClient):
     assert client.get("/api/admin/visitors").status_code == 401
 
-    assert client.get("/", headers={"X-Forwarded-For": "203.0.113.5", "User-Agent": "Mozilla/5.0"}).status_code == 200
-    assert client.get("/?category=GPU", headers={"X-Forwarded-For": "203.0.113.6", "User-Agent": "Mozilla/5.0"}).status_code == 200
+    assert client.get("/", headers={"X-Forwarded-For": "203.0.113.5", "CF-IPCountry": "IN", "User-Agent": "Mozilla/5.0"}).status_code == 200
+    assert client.get("/?category=GPU", headers={"X-Forwarded-For": "203.0.113.6", "CF-IPCountry": "US", "User-Agent": "Mozilla/5.0"}).status_code == 200
     # Bot User-Agent should be excluded
-    assert client.get("/", headers={"X-Forwarded-For": "203.0.113.7", "User-Agent": "Googlebot/2.1"}).status_code == 200
+    assert client.get("/", headers={"X-Forwarded-For": "203.0.113.7", "CF-IPCountry": "US", "User-Agent": "Googlebot/2.1"}).status_code == 200
 
     res = client.get("/api/admin/visitors", headers=ADMIN_HEADERS)
     assert res.status_code == 200
@@ -548,3 +548,6 @@ def test_admin_visitors_analytics(client: TestClient):
     paths = {p["path"]: p["views"] for p in data["top_paths"]}
     assert paths.get("/") == 1
     assert paths.get("/?category=GPU") == 1
+    countries = {c["country"]: c["views"] for c in data["top_countries"]}
+    assert countries.get("IN") == 1
+    assert countries.get("US") == 1
