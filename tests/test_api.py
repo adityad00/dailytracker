@@ -7,10 +7,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 
+ADMIN_HEADERS = {"X-Admin-Secret": "test-admin-secret"}
+ALERT_HEADERS = {"X-Alert-Token": "browser-token-1"}
+
+
 @pytest.fixture()
 def client(tmp_path: Path):
     db_file = tmp_path / "test_tracker.db"
     os.environ["TRACKER_DB_PATH"] = str(db_file)
+    os.environ["ADMIN_SECRET"] = "test-admin-secret"
 
     # Reload database module path before app lifespan
     from app import database
@@ -95,7 +100,7 @@ def test_create_update_and_delete_product(client: TestClient):
             }
         ],
     }
-    create_res = client.post("/api/products", json=payload)
+    create_res = client.post("/api/products", json=payload, headers=ADMIN_HEADERS)
     assert create_res.status_code == 201
     created = create_res.json()["product"]
     pid = created["id"]
@@ -106,13 +111,14 @@ def test_create_update_and_delete_product(client: TestClient):
     upd_res = client.post(
         f"/api/products/{pid}/price",
         json={"retailer": "Amazon", "price": 699.99, "in_stock": True},
+        headers=ADMIN_HEADERS,
     )
     assert upd_res.status_code == 200
     updated = upd_res.json()["product"]
     assert updated["best_price"] == 699.99
     assert updated["is_all_time_low"] is True
 
-    del_res = client.delete(f"/api/products/{pid}")
+    del_res = client.delete(f"/api/products/{pid}", headers=ADMIN_HEADERS)
     assert del_res.status_code == 200
     assert del_res.json()["deleted"] is True
 
@@ -199,19 +205,20 @@ def test_price_alerts_flow(client: TestClient):
             "channel": "in_app",
             "destination": "",
         },
+        headers=ALERT_HEADERS,
     )
     assert create_res.status_code == 201
     alert_id = create_res.json()["alert"]["id"]
 
-    check_res = client.post("/api/alerts/check")
+    check_res = client.post("/api/alerts/check", headers=ADMIN_HEADERS)
     assert check_res.status_code == 200
     assert check_res.json()["count"] >= 1
 
-    list_res = client.get("/api/alerts")
+    list_res = client.get("/api/alerts", headers=ALERT_HEADERS)
     assert list_res.status_code == 200
     assert len(list_res.json()["events"]) >= 1
 
-    del_res = client.delete(f"/api/alerts/{alert_id}")
+    del_res = client.delete(f"/api/alerts/{alert_id}", headers=ALERT_HEADERS)
     assert del_res.status_code == 200
     assert del_res.json()["deleted"] is True
 
@@ -309,8 +316,9 @@ def test_product_name_is_escaped_in_the_head(client: TestClient):
             "specs": "16GB",
             "capacity_gb": 16,
             "msrp": 100,
-            "listings": [{"retailer": "Amazon", "url": "https://example.com", "price": 90}],
+            "listings": [{"retailer": "Amazon", "url": "https://www.amazon.com/dp/B0TEST1234", "price": 90}],
         },
+        headers=ADMIN_HEADERS,
     ).json()["product"]
     html = client.get(f"/?product={created['id']}").text
     assert "<script>alert(" not in html
@@ -325,3 +333,174 @@ def test_home_answers_head_and_script_titles_match(client: TestClient):
     script = Path("static/app.js").read_text(encoding="utf-8")
     for title in [HOME_TITLE, *(page[0] for page in CATEGORY_PAGES.values())]:
         assert f'"{title}"' in script
+
+
+def test_a1_write_routes_require_admin_secret_and_public_page_has_no_write_controls(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    write_calls = [
+        ("POST", "/api/products", {"name": "X", "brand": "B", "category": "GPU", "specs": "S", "capacity_gb": 8, "msrp": 100, "listings": [{"retailer": "Amazon", "url": "https://www.amazon.com/dp/B0TEST", "price": 90}]}),
+        ("DELETE", "/api/products/1", None),
+        ("POST", "/api/products/1/price", {"retailer": "Amazon", "price": 90}),
+        ("POST", "/api/refresh", None),
+        ("POST", "/api/alerts/check", None),
+    ]
+
+    for method, path, body in write_calls:
+        res_missing = client.request(method, path, json=body)
+        assert res_missing.status_code == 401
+        res_wrong = client.request(method, path, json=body, headers={"X-Admin-Secret": "wrong-secret"})
+        assert res_wrong.status_code == 401
+
+    monkeypatch.setenv("ADMIN_SECRET", "")
+    for method, path, body in write_calls:
+        res_unset = client.request(method, path, json=body, headers=ADMIN_HEADERS)
+        assert res_unset.status_code == 401
+
+    public_html = client.get("/").text
+    assert 'id="refreshBtn"' not in public_html
+    assert 'id="addProductBtn"' not in public_html
+    assert 'id="addProductForm"' not in public_html
+    assert 'id="checkAlertsBtn"' not in public_html
+    assert client.get("/admin").status_code == 200
+
+
+def test_a2_xss_escaping_and_url_scheme_validation(client: TestClient):
+    payload_name = "<img src=x onerror=alert(1)>"
+    res = client.post(
+        "/api/products",
+        json={
+            "name": payload_name,
+            "brand": "TestBrand",
+            "category": "GPU",
+            "specs": "16GB <b>Test</b>",
+            "capacity_gb": 16,
+            "msrp": 500,
+            "listings": [{"retailer": "Amazon", "url": "https://www.amazon.com/dp/B0XSS12345", "price": 450}],
+        },
+        headers=ADMIN_HEADERS,
+    )
+    assert res.status_code == 201
+    pid = res.json()["product"]["id"]
+
+    page_html = client.get(f"/?product={pid}").text
+    assert "<img src=x onerror=alert(1)>" not in page_html
+
+    bad_scheme = client.post(
+        "/api/products",
+        json={
+            "name": "Bad Scheme GPU",
+            "brand": "Test",
+            "category": "GPU",
+            "specs": "8GB",
+            "capacity_gb": 8,
+            "msrp": 300,
+            "listings": [{"retailer": "Amazon", "url": "javascript:alert(1)", "price": 250}],
+        },
+        headers=ADMIN_HEADERS,
+    )
+    assert bad_scheme.status_code == 422
+
+    app_js = Path("static/app.js").read_text(encoding="utf-8")
+    assert "function escapeHtml(" in app_js
+    assert "function safeHttpUrl(" in app_js
+    assert "escapeHtml(item.name)" in app_js
+    assert "escapeHtml(p.name)" in app_js
+
+
+def test_a3_ssrf_blocks_local_urls_and_unlisted_webhooks(client: TestClient):
+    bad_product = client.post(
+        "/api/products",
+        json={
+            "name": "SSRF Test GPU",
+            "brand": "Test",
+            "category": "GPU",
+            "specs": "8GB",
+            "capacity_gb": 8,
+            "msrp": 300,
+            "listings": [{"retailer": "Amazon", "url": "http://127.0.0.1/internal", "price": 250}],
+        },
+        headers=ADMIN_HEADERS,
+    )
+    assert bad_product.status_code == 422
+
+    bad_webhook = client.post(
+        "/api/alerts",
+        json={
+            "product_id": 1,
+            "region": "US",
+            "target_price": 400,
+            "channel": "discord",
+            "destination": "http://127.0.0.1/webhook",
+        },
+        headers=ALERT_HEADERS,
+    )
+    assert bad_webhook.status_code == 422
+
+    unlisted_domain = client.post(
+        "/api/products",
+        json={
+            "name": "Unlisted Domain GPU",
+            "brand": "Test",
+            "category": "GPU",
+            "specs": "8GB",
+            "capacity_gb": 8,
+            "msrp": 300,
+            "listings": [{"retailer": "Unknown", "url": "https://evil.example.com/item", "price": 250}],
+        },
+        headers=ADMIN_HEADERS,
+    )
+    assert unlisted_domain.status_code == 422
+
+
+def test_a4_alerts_privacy_and_browser_isolation(client: TestClient):
+    for ch, dest in [
+        ("discord", "https://discord.com/api/webhooks/123/abc"),
+        ("telegram", "123456789"),
+        ("email", "user@example.com"),
+    ]:
+        res = client.post(
+            "/api/alerts",
+            json={
+                "product_id": 1,
+                "region": "US",
+                "target_price": 500,
+                "channel": ch,
+                "destination": dest,
+            },
+            headers=ALERT_HEADERS,
+        )
+        assert res.status_code == 422
+
+    browser_a = {"X-Alert-Token": "browser-a-secret"}
+    browser_b = {"X-Alert-Token": "browser-b-secret"}
+
+    created = client.post(
+        "/api/alerts",
+        json={
+            "product_id": 1,
+            "region": "US",
+            "target_price": 500,
+            "channel": "in_app",
+            "destination": "",
+        },
+        headers=browser_a,
+    )
+    assert created.status_code == 201
+    alert_obj = created.json()["alert"]
+    assert "destination" not in alert_obj
+    assert "owner_token" not in alert_obj
+
+    list_a = client.get("/api/alerts", headers=browser_a).json()["alerts"]
+    assert len(list_a) == 1
+    assert "destination" not in list_a[0]
+    assert "owner_token" not in list_a[0]
+
+    list_b = client.get("/api/alerts", headers=browser_b).json()["alerts"]
+    assert list_b == []
+
+    del_b = client.delete(f"/api/alerts/{alert_obj['id']}", headers=browser_b)
+    assert del_b.status_code == 404
+
+    del_a = client.delete(f"/api/alerts/{alert_obj['id']}", headers=browser_a)
+    assert del_a.status_code == 200

@@ -72,18 +72,6 @@
           <span>Alerts</span>
           <span id="alertsCountBadge" class="count-chip">0</span>
         </button>
-
-        <button id="refreshBtn" class="btn btn-glass" title="Run daily price check across retailers">
-          <span id="refreshSpinner" class="spinner hidden"></span>
-          <svg class="ico refresh-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-            <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.8h-2.8" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          <span>Sync</span>
-        </button>
-
-        <button id="addProductBtn" class="btn btn-inverse">
-          <span>+ Track</span>
-        </button>
       </div>
     </div>
   </header>
@@ -371,7 +359,7 @@
       </div>
 
       <div class="retailer-breakdown">
-        <h4>Retailer Prices &amp; Quick Update</h4>
+        <h4>Retailer Prices</h4>
         <div id="retailerList" class="retailer-list"></div>
       </div>
     </div>
@@ -385,7 +373,7 @@
         <div>
           <span class="micro-label">WATCHLIST</span>
           <h3>Price-Drop Alerts</h3>
-          <p class="modal-sub">Get notified via In-App, Discord, Telegram, or Email when a price hits your target</p>
+          <p class="modal-sub">Get notified in-app when a price hits your target</p>
         </div>
         <button class="icon-btn" data-close="alertsModal" aria-label="Close">✕</button>
       </div>
@@ -422,18 +410,10 @@
             Notification Channel
             <select id="alertChannelSelect" name="channel" class="select" required>
               <option value="in_app">In-App Banner &amp; Feed</option>
-              <option value="discord">Discord Webhook</option>
-              <option value="telegram">Telegram Chat ID</option>
-              <option value="email">Email (SMTP)</option>
             </select>
           </label>
         </div>
-        <label id="alertDestLabel" class="hidden">
-          <span id="alertDestText">Webhook URL / Chat ID / Email</span>
-          <input type="text" id="alertDestInput" name="destination" class="input" placeholder="https://discord.com/api/webhooks/..." />
-        </label>
         <div class="form-actions">
-          <button type="button" id="checkAlertsBtn" class="btn btn-glass">Check Alerts Now</button>
           <button type="submit" class="btn btn-inverse">+ Create Alert</button>
         </div>
       </form>
@@ -447,87 +427,6 @@
         <h4>Recent Triggered Alerts</h4>
         <div id="triggeredAlertsList" class="retailer-list"></div>
       </div>
-    </div>
-  </div>
-
-  <!-- Add Hardware Modal -->
-  <div id="addModal" class="modal hidden" role="dialog" aria-modal="true">
-    <div class="modal-backdrop" data-close="addModal"></div>
-    <div class="modal-content">
-      <div class="modal-header">
-        <div>
-          <span class="micro-label">NEW LISTING</span>
-          <h3>Track GPU or RAM</h3>
-        </div>
-        <button class="icon-btn" data-close="addModal" aria-label="Close">✕</button>
-      </div>
-      <form id="addProductForm" class="form-grid">
-        <label>
-          Product Name
-          <input type="text" name="name" class="input" required placeholder="e.g., NVIDIA RTX 4070 Ti SUPER" />
-        </label>
-        <div class="form-row">
-          <label>
-            Brand
-            <input type="text" name="brand" class="input" required placeholder="e.g., ASUS" />
-          </label>
-          <label>
-            Category
-            <select name="category" class="select" required>
-              <option value="GPU">GPU</option>
-              <option value="RAM">RAM</option>
-              <option value="SSD">SSD / Disk</option>
-            </select>
-          </label>
-        </div>
-        <label>
-          Specs
-          <input type="text" name="specs" class="input" required placeholder="e.g., 16GB GDDR6X • Triple Fan" />
-        </label>
-        <div class="form-row">
-          <label>
-            Capacity / VRAM (GB)
-            <input type="number" step="0.1" min="1" name="capacity_gb" class="input" required placeholder="16" />
-          </label>
-          <label>
-            MSRP (USD $)
-            <input type="number" step="0.01" min="1" name="msrp" class="input" required placeholder="799.99" />
-          </label>
-        </div>
-        <div class="form-row">
-          <label>
-            Region / Country
-            <select name="region" class="select" required>
-              <option value="US">US — USD</option>
-              <option value="IN">IN — INR</option>
-              <option value="UK">UK — GBP</option>
-              <option value="EU">EU — EUR</option>
-              <option value="CA">CA — CAD</option>
-              <option value="AU">AU — AUD</option>
-              <option value="JP">JP — JPY</option>
-              <option value="SG">SG — SGD</option>
-              <option value="AE">AE — AED</option>
-              <option value="BR">BR — BRL</option>
-            </select>
-          </label>
-          <label>
-            Retailer Name
-            <input type="text" name="retailer" class="input" required placeholder="e.g., Amazon, MDComputers" value="Amazon" />
-          </label>
-        </div>
-        <label>
-          Current Price (Local Currency)
-          <input type="number" step="0.01" min="1" name="price" class="input" required placeholder="749.99" />
-        </label>
-        <label>
-          Product URL
-          <input type="url" name="url" class="input" required placeholder="https://www.amazon.com/dp/..." />
-        </label>
-        <div class="form-actions">
-          <button type="button" class="btn btn-glass" data-close="addModal">Cancel</button>
-          <button type="submit" class="btn btn-inverse">Add to Tracker</button>
-        </div>
-      </form>
     </div>
   </div>
 

@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SiliconPulse Admin — Catalog &amp; Sync Controls</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <style>
+    .admin-wrap { max-width: 980px; margin: 32px auto; padding: 0 20px 64px; }
+    .admin-card { background: var(--surface, #141418); border: 1px solid var(--border, rgba(255,255,255,0.09)); border-radius: 14px; padding: 20px; margin-bottom: 20px; }
+    .admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .admin-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-mark">SP</div>
+        <div>
+          <div class="brand-name">SiliconPulse Admin</div>
+          <div class="brand-sub">Protected Write Controls</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <a href="/" class="btn btn-glass">Back to Public Tracker</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="admin-wrap">
+    <section id="adminBanner" class="status-banner hidden"></section>
+
+    <section class="admin-card">
+      <h3>Admin Authentication</h3>
+      <p class="modal-sub" style="margin-bottom:12px;">Enter your <code>ADMIN_SECRET</code> to authorize sync, product creation, price updates, and deletions.</p>
+      <div class="admin-row">
+        <input type="password" id="adminSecretInput" class="input" placeholder="ADMIN_SECRET" style="max-width:320px;" />
+        <button id="saveSecretBtn" class="btn btn-inverse">Use Secret</button>
+        <button id="syncBtn" class="btn btn-glass">Run Daily Sync</button>
+        <button id="checkAlertsBtn" class="btn btn-glass">Check Alerts Now</button>
+      </div>
+    </section>
+
+    <section class="admin-card">
+      <h3>Add Tracked Product</h3>
+      <form id="addProductForm" class="form-grid" style="margin-top:12px;">
+        <div class="admin-grid">
+          <label>Product Name <input type="text" name="name" class="input" required placeholder="NVIDIA RTX 4070 Ti SUPER" /></label>
+          <label>Brand <input type="text" name="brand" class="input" required placeholder="ASUS" /></label>
+          <label>Category
+            <select name="category" class="select" required>
+              <option value="GPU">GPU</option>
+              <option value="RAM">RAM</option>
+              <option value="SSD">SSD / Disk</option>
+            </select>
+          </label>
+          <label>Capacity / VRAM (GB) <input type="number" step="0.1" min="1" name="capacity_gb" class="input" required placeholder="16" /></label>
+          <label>MSRP (USD) <input type="number" step="0.01" min="1" name="msrp" class="input" required placeholder="799.99" /></label>
+          <label>Region
+            <select name="region" class="select" required>
+              <option value="US">US — USD</option>
+              <option value="IN">IN — INR</option>
+              <option value="UK">UK — GBP</option>
+              <option value="EU">EU — EUR</option>
+              <option value="CA">CA — CAD</option>
+              <option value="AU">AU — AUD</option>
+              <option value="JP">JP — JPY</option>
+              <option value="SG">SG — SGD</option>
+              <option value="AE">AE — AED</option>
+              <option value="BR">BR — BRL</option>
+            </select>
+          </label>
+          <label>Retailer <input type="text" name="retailer" class="input" required value="Amazon" /></label>
+          <label>Current Price <input type="number" step="0.01" min="1" name="price" class="input" required placeholder="749.99" /></label>
+        </div>
+        <label>Specs <input type="text" name="specs" class="input" required placeholder="16GB GDDR6X • Triple Fan" /></label>
+        <label>Product URL (allowlisted retailer) <input type="url" name="url" class="input" required placeholder="https://www.amazon.com/dp/..." /></label>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-inverse">+ Add Product</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="admin-card">
+      <div class="admin-row" style="justify-content:space-between;margin-bottom:12px;">
+        <h3>Manage Catalog</h3>
+        <select id="adminRegionSelect" class="select" style="width:auto;">
+          <option value="US">US</option>
+          <option value="IN">IN</option>
+          <option value="UK">UK</option>
+          <option value="EU">EU</option>
+          <option value="CA">CA</option>
+          <option value="AU">AU</option>
+          <option value="JP">JP</option>
+          <option value="SG">SG</option>
+          <option value="AE">AE</option>
+          <option value="BR">BR</option>
+        </select>
+      </div>
+      <div id="adminCatalogList" class="retailer-list"></div>
+    </section>
+  </main>
+
+  <script>
+    const banner = document.getElementById("adminBanner");
+    const secretInput = document.getElementById("adminSecretInput");
+    secretInput.value = sessionStorage.getItem("sp_admin_secret") || "";
+
+    function showBanner(msg) {
+      banner.textContent = msg;
+      banner.classList.remove("hidden");
+    }
+
+    function escapeHtml(val) {
+      return String(val ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    async function adminFetch(url, options = {}) {
+      const secret = secretInput.value.trim();
+      const res = await fetch(url, {
+        ...options,
+        headers: {
+          ...(options.headers || {}),
+          ...(secret ? { "X-Admin-Secret": secret } : {}),
+        },
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `Request failed (${res.status})`);
+      }
+      return res.json();
+    }
+
+    document.getElementById("saveSecretBtn").addEventListener("click", () => {
+      sessionStorage.setItem("sp_admin_secret", secretInput.value.trim());
+      showBanner("Admin secret saved in sessionStorage for this tab.");
+    });
+
+    document.getElementById("syncBtn").addEventListener("click", async () => {
+      try {
+        const res = await adminFetch("/api/refresh", { method: "POST" });
+        showBanner(`Sync complete (${res.date}): ${res.live_updated} live, ${res.fallback_used} fallback.`);
+        await loadAdminCatalog();
+      } catch (err) {
+        showBanner(`Sync failed: ${err.message}`);
+      }
+    });
+
+    document.getElementById("checkAlertsBtn").addEventListener("click", async () => {
+      try {
+        const res = await adminFetch("/api/alerts/check", { method: "POST" });
+        showBanner(`Checked alerts: ${res.count} triggered.`);
+      } catch (err) {
+        showBanner(`Check alerts failed: ${err.message}`);
+      }
+    });
+
+    document.getElementById("addProductForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      try {
+        await adminFetch("/api/products", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: fd.get("name"),
+            brand: fd.get("brand"),
+            category: fd.get("category"),
+            specs: fd.get("specs"),
+            capacity_gb: Number(fd.get("capacity_gb")),
+            msrp: Number(fd.get("msrp")),
+            listings: [{
+              retailer: fd.get("retailer"),
+              region: fd.get("region"),
+              url: fd.get("url"),
+              price: Number(fd.get("price")),
+            }],
+          }),
+        });
+        e.target.reset();
+        showBanner("Product added.");
+        await loadAdminCatalog();
+      } catch (err) {
+        showBanner(`Add failed: ${err.message}`);
+      }
+    });
+
+    async function loadAdminCatalog() {
+      const region = document.getElementById("adminRegionSelect").value;
+      const data = await adminFetch(`/api/products?region=${encodeURIComponent(region)}`);
+      const list = document.getElementById("adminCatalogList");
+      list.innerHTML = "";
+      data.products.forEach((p) => {
+        const row = document.createElement("div");
+        row.className = "retailer-row";
+        row.innerHTML = `
+          <div class="retailer-meta">
+            <strong>${escapeHtml(p.name)}</strong>
+            <span class="retailer-status">${escapeHtml(p.category)} • Best: ${escapeHtml(p.currency)} ${escapeHtml(p.best_price)} on ${escapeHtml(p.best_retailer || "—")}</span>
+          </div>
+          <div class="retailer-actions">
+            <input type="number" step="0.01" class="input inline-price-input" value="${Number(p.best_price) || ""}" style="width:110px;" />
+            <button class="btn btn-glass btn-sm upd-btn">Update</button>
+            <button class="btn btn-danger btn-sm del-btn">Delete</button>
+          </div>
+        `;
+        row.querySelector(".upd-btn").addEventListener("click", async () => {
+          const price = Number(row.querySelector(".inline-price-input").value);
+          if (!price || price <= 0 || !p.best_retailer) return;
+          try {
+            await adminFetch(`/api/products/${p.id}/price`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                retailer: p.best_retailer,
+                region,
+                price,
+                in_stock: true,
+              }),
+            });
+            showBanner(`Updated ${p.name} on ${p.best_retailer}.`);
+            await loadAdminCatalog();
+          } catch (err) {
+            showBanner(`Update failed: ${err.message}`);
+          }
+        });
+        row.querySelector(".del-btn").addEventListener("click", async () => {
+          try {
+            await adminFetch(`/api/products/${p.id}`, { method: "DELETE" });
+            showBanner(`Deleted ${p.name}.`);
+            await loadAdminCatalog();
+          } catch (err) {
+            showBanner(`Delete failed: ${err.message}`);
+          }
+        });
+        list.appendChild(row);
+      });
+    }
+
+    document.getElementById("adminRegionSelect").addEventListener("change", loadAdminCatalog);
+    loadAdminCatalog();
+  </script>
+</body>
+</html>

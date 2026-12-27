@@ -130,8 +130,53 @@ function showBanner(msg) {
   setTimeout(() => el.classList.add("hidden"), 6000);
 }
 
+function escapeHtml(val) {
+  return String(val ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function safeHttpUrl(rawUrl, allowRelative = false) {
+  const s = String(rawUrl ?? "").trim();
+  if (!s) return "#";
+  if (allowRelative && s.startsWith("/") && !s.startsWith("//")) {
+    return s;
+  }
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+  } catch {
+    // Fall through
+  }
+  return "#";
+}
+
+function getAlertToken() {
+  let token = localStorage.getItem("sp_alert_token");
+  if (!token) {
+    token =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    localStorage.setItem("sp_alert_token", token);
+  }
+  return token;
+}
+
 async function fetchJSON(url, options = {}) {
-  const res = await fetch(url, options);
+  const opts = { ...options };
+  if (url.startsWith("/api/alerts")) {
+    opts.headers = {
+      ...(opts.headers || {}),
+      "X-Alert-Token": getAlertToken(),
+    };
+  }
+  const res = await fetch(url, opts);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || `Request failed (${res.status})`);
@@ -151,10 +196,10 @@ function getChartTheme() {
 
 function renderProductMedia(item) {
   const svg = getProductArtworkSVG(item);
-  if (item.image_url && (item.image_url.startsWith("http") || item.image_url.startsWith("/"))) {
-    const safeAlt = (item.name || "Product").replace(/"/g, "&quot;");
-    const safeUrl = item.image_url.replace(/"/g, "&quot;");
-    return `<img src="${safeUrl}" alt="${safeAlt}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" /><span style="display:none;width:100%;height:100%;">${svg}</span>`;
+  const safeUrl = safeHttpUrl(item.image_url, true);
+  if (safeUrl !== "#") {
+    const safeAlt = escapeHtml(item.name || "Product");
+    return `<img src="${escapeHtml(safeUrl)}" alt="${safeAlt}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" /><span style="display:none;width:100%;height:100%;">${svg}</span>`;
   }
   return svg;
 }
@@ -499,21 +544,22 @@ async function loadTopDeals() {
         ? `${item.pct_below_msrp}% off MSRP`
         : "Best tracked price";
 
+    const bestUrl = safeHttpUrl(item.best_url);
     card.innerHTML = `
       <div class="deal-card-top">
-        <span class="badge badge-cat">${item.category}</span>
-        <span class="badge ${badgeClass(item.deal_badge)}">${item.deal_badge}</span>
+        <span class="badge badge-cat">${escapeHtml(item.category)}</span>
+        <span class="badge ${badgeClass(item.deal_badge)}">${escapeHtml(item.deal_badge)}</span>
       </div>
       <div class="deal-media">${renderProductMedia(item)}</div>
-      <h3>${item.name}</h3>
-      <p class="deal-specs">${item.specs}</p>
+      <h3>${escapeHtml(item.name)}</h3>
+      <p class="deal-specs">${escapeHtml(item.specs)}</p>
       <div class="deal-price-row">
         <div>
-          <span class="price-big">${fmtPrice(item.best_price, item.currency)}</span>
-          <span class="price-strike">${fmtPrice(item.msrp, item.currency)}</span>
-          <div class="deal-specs">${diffText} • on <strong>${item.best_retailer || "—"}</strong></div>
+          <span class="price-big">${escapeHtml(fmtPrice(item.best_price, item.currency))}</span>
+          <span class="price-strike">${escapeHtml(fmtPrice(item.msrp, item.currency))}</span>
+          <div class="deal-specs">${escapeHtml(diffText)} • on <strong>${escapeHtml(item.best_retailer || "—")}</strong></div>
         </div>
-        <a href="${item.best_url || "#"}" target="_blank" rel="noopener" class="btn btn-inverse btn-sm" onclick="event.stopPropagation()">
+        <a href="${escapeHtml(bestUrl)}" target="_blank" rel="noopener" class="btn btn-inverse btn-sm" onclick="event.stopPropagation()">
           View <span class="deal-arrow">↗</span>
         </a>
       </div>
@@ -562,39 +608,39 @@ async function loadProducts() {
     const isChecked = state.compareIds.includes(p.id);
 
     const tr = document.createElement("tr");
+    const bestUrl = safeHttpUrl(p.best_url);
     tr.innerHTML = `
       <td>
-        <input type="checkbox" class="compare-check" data-id="${p.id}" ${isChecked ? "checked" : ""} aria-label="Compare ${p.name}" />
+        <input type="checkbox" class="compare-check" data-id="${Number(p.id)}" ${isChecked ? "checked" : ""} aria-label="Compare ${escapeHtml(p.name)}" />
       </td>
       <td>
         <div class="prod-cell">
           <div class="prod-thumb">${renderProductMedia(p)}</div>
           <div>
-            <div class="prod-name" data-id="${p.id}">${p.name}</div>
-            <div class="prod-specs"><span class="badge badge-cat">${p.category}</span> ${p.specs}</div>
+            <div class="prod-name" data-id="${Number(p.id)}">${escapeHtml(p.name)}</div>
+            <div class="prod-specs"><span class="badge badge-cat">${escapeHtml(p.category)}</span> ${escapeHtml(p.specs)}</div>
           </div>
         </div>
       </td>
-      <td><strong>${fmtPrice(p.best_price, p.currency)}</strong></td>
+      <td><strong>${escapeHtml(fmtPrice(p.best_price, p.currency))}</strong></td>
       <td>
         <div class="sparkline-cell">
           ${spark}
-          <span class="change-pill ${chg.cls}">${chg.text}</span>
+          <span class="change-pill ${chg.cls}">${escapeHtml(chg.text)}</span>
         </div>
       </td>
-      <td>${p.best_retailer || "—"}</td>
+      <td>${escapeHtml(p.best_retailer || "—")}</td>
       <td>
-        <div>${fmtPrice(p.avg_30d, p.currency)}</div>
-        <div class="prod-specs">MSRP ${fmtPrice(p.msrp, p.currency)}</div>
+        <div>${escapeHtml(fmtPrice(p.avg_30d, p.currency))}</div>
+        <div class="prod-specs">MSRP ${escapeHtml(fmtPrice(p.msrp, p.currency))}</div>
       </td>
-      <td>${fmtPrice(p.all_time_low, p.currency)}</td>
-      <td>${p.price_per_gb !== null ? `${fmtPrice(p.price_per_gb, p.currency)}/GB` : "—"}</td>
-      <td><span class="badge ${badgeClass(p.deal_badge)}">${p.deal_badge}</span></td>
+      <td>${escapeHtml(fmtPrice(p.all_time_low, p.currency))}</td>
+      <td>${p.price_per_gb !== null ? `${escapeHtml(fmtPrice(p.price_per_gb, p.currency))}/GB` : "—"}</td>
+      <td><span class="badge ${badgeClass(p.deal_badge)}">${escapeHtml(p.deal_badge)}</span></td>
       <td>
         <div class="actions-cell">
-          <button class="btn btn-glass btn-sm history-btn" data-id="${p.id}">Chart</button>
-          <a class="btn btn-inverse btn-sm" href="${p.best_url || "#"}" target="_blank" rel="noopener">Buy ↗</a>
-          <button class="btn btn-danger btn-sm delete-btn" data-id="${p.id}" title="Remove">✕</button>
+          <button class="btn btn-glass btn-sm history-btn" data-id="${Number(p.id)}">Chart</button>
+          <a class="btn btn-inverse btn-sm" href="${escapeHtml(bestUrl)}" target="_blank" rel="noopener">Buy ↗</a>
         </div>
       </td>
     `;
@@ -620,15 +666,6 @@ async function loadProducts() {
 
   tbody.querySelectorAll(".prod-name, .history-btn").forEach((el) => {
     el.addEventListener("click", () => openDetailModal(Number(el.dataset.id)));
-  });
-
-  tbody.querySelectorAll(".delete-btn").forEach((el) => {
-    el.addEventListener("click", async () => {
-      const id = Number(el.dataset.id);
-      await fetchJSON(`/api/products/${id}`, { method: "DELETE" });
-      showBanner("Removed product from tracker.");
-      await refreshAllViews();
-    });
   });
 }
 
@@ -713,35 +750,16 @@ async function openDetailModal(productId, days = state.modalDays) {
         : "";
     const row = document.createElement("div");
     row.className = "retailer-row";
+    const retailerUrl = safeHttpUrl(r.url);
     row.innerHTML = `
       <div class="retailer-meta">
-        <strong>${r.retailer} — ${fmtPrice(r.current_price, p.currency)}${localNote}</strong>
-        <span class="retailer-status">Status: ${r.last_status} • Low: ${fmtPrice(r.all_time_low, p.currency)}</span>
+        <strong>${escapeHtml(r.retailer)} — ${escapeHtml(fmtPrice(r.current_price, p.currency))}${escapeHtml(localNote)}</strong>
+        <span class="retailer-status">Status: ${escapeHtml(r.last_status)} • Low: ${escapeHtml(fmtPrice(r.all_time_low, p.currency))}</span>
       </div>
       <div class="retailer-actions">
-        <input type="number" step="0.01" class="input inline-price-input" value="${r.local_price ?? ""}" aria-label="Update ${r.retailer} local price" />
-        <button class="btn btn-glass btn-sm save-price-btn">Update (${r.local_currency})</button>
-        <a href="${r.url}" target="_blank" rel="noopener" class="btn btn-inverse btn-sm">Open ↗</a>
+        <a href="${escapeHtml(retailerUrl)}" target="_blank" rel="noopener" class="btn btn-inverse btn-sm">Open ↗</a>
       </div>
     `;
-
-    row.querySelector(".save-price-btn").addEventListener("click", async () => {
-      const val = Number(row.querySelector(".inline-price-input").value);
-      if (!val || val <= 0) return;
-      await fetchJSON(`/api/products/${p.id}/price`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          retailer: r.raw_retailer,
-          region: r.region,
-          price: val,
-          in_stock: true,
-        }),
-      });
-      showBanner(`Updated ${r.retailer} price for ${p.name}.`);
-      await openDetailModal(p.id, state.modalDays);
-      await refreshAllViews();
-    });
 
     list.appendChild(row);
   });
@@ -838,69 +856,11 @@ document.getElementById("dealsOnlyToggle").addEventListener("change", (e) => {
   loadProducts();
 });
 
-document.getElementById("refreshBtn").addEventListener("click", async () => {
-  const btn = document.getElementById("refreshBtn");
-  const spinner = document.getElementById("refreshSpinner");
-  btn.disabled = true;
-  spinner.classList.remove("hidden");
-  try {
-    const res = await fetchJSON("/api/refresh", { method: "POST" });
-    showBanner(
-      `Daily check complete (${res.date}): ${res.live_updated} live updated, ${res.fallback_used} cached fallback.`
-    );
-    await refreshAllViews();
-  } catch (err) {
-    showBanner(`Refresh error: ${err.message}`);
-  } finally {
-    btn.disabled = false;
-    spinner.classList.add("hidden");
-  }
-});
-
-document.getElementById("addProductBtn").addEventListener("click", () => {
-  document.getElementById("addModal").classList.remove("hidden");
-});
-
 document.querySelectorAll("[data-close]").forEach((el) => {
   el.addEventListener("click", () => {
     document.getElementById(el.dataset.close).classList.add("hidden");
     if (el.dataset.close === "detailModal") clearOpenProduct();
   });
-});
-
-document.getElementById("addProductForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const fd = new FormData(e.target);
-  const payload = {
-    name: fd.get("name"),
-    brand: fd.get("brand"),
-    category: fd.get("category"),
-    specs: fd.get("specs"),
-    capacity_gb: Number(fd.get("capacity_gb")),
-    msrp: Number(fd.get("msrp")),
-    listings: [
-      {
-        retailer: fd.get("retailer"),
-        region: fd.get("region"),
-        url: fd.get("url"),
-        price: Number(fd.get("price")),
-      },
-    ],
-  };
-
-  try {
-    await fetchJSON("/api/products", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    e.target.reset();
-    document.getElementById("addModal").classList.add("hidden");
-    showBanner(`Added "${payload.name}" to daily tracker.`);
-    await refreshAllViews();
-  } catch (err) {
-    showBanner(`Could not add product: ${err.message}`);
-  }
 });
 
 document.getElementById("exportCsvBtn").addEventListener("click", async () => {
@@ -975,20 +935,20 @@ async function openCompareModal(days = state.compareDays) {
     <thead>
       <tr>
         <th>Metric</th>
-        ${prods.map((p) => `<th>${p.name}</th>`).join("")}
+        ${prods.map((p) => `<th>${escapeHtml(p.name)}</th>`).join("")}
       </tr>
     </thead>
     <tbody>
       <tr>
         <td><strong>Specs</strong></td>
-        ${prods.map((p) => `<td class="prod-specs">${p.specs}</td>`).join("")}
+        ${prods.map((p) => `<td class="prod-specs">${escapeHtml(p.specs)}</td>`).join("")}
       </tr>
       <tr>
         <td><strong>Best Price</strong></td>
         ${prods
           .map(
             (p) =>
-              `<td><strong class="${p.best_price === minPrice ? "accent-green" : ""}">${fmtPrice(p.best_price, data.currency)}</strong> <span class="prod-specs">(${p.best_retailer || "—"})</span></td>`
+              `<td><strong class="${p.best_price === minPrice ? "accent-green" : ""}">${escapeHtml(fmtPrice(p.best_price, data.currency))}</strong> <span class="prod-specs">(${escapeHtml(p.best_retailer || "—")})</span></td>`
           )
           .join("")}
       </tr>
@@ -997,17 +957,17 @@ async function openCompareModal(days = state.compareDays) {
         ${prods
           .map(
             (p) =>
-              `<td><strong class="${p.price_per_gb === minPerGb ? "accent-green" : ""}">${p.price_per_gb !== null ? `${fmtPrice(p.price_per_gb, data.currency)}/GB` : "—"}</strong></td>`
+              `<td><strong class="${p.price_per_gb === minPerGb ? "accent-green" : ""}">${p.price_per_gb !== null ? `${escapeHtml(fmtPrice(p.price_per_gb, data.currency))}/GB` : "—"}</strong></td>`
           )
           .join("")}
       </tr>
       <tr>
         <td><strong>30-Day Avg</strong></td>
-        ${prods.map((p) => `<td>${fmtPrice(p.avg_30d, data.currency)}</td>`).join("")}
+        ${prods.map((p) => `<td>${escapeHtml(fmtPrice(p.avg_30d, data.currency))}</td>`).join("")}
       </tr>
       <tr>
         <td><strong>All-Time Low</strong></td>
-        ${prods.map((p) => `<td>${fmtPrice(p.all_time_low, data.currency)}</td>`).join("")}
+        ${prods.map((p) => `<td>${escapeHtml(fmtPrice(p.all_time_low, data.currency))}</td>`).join("")}
       </tr>
       <tr>
         <td><strong>Period Change</strong></td>
@@ -1015,7 +975,7 @@ async function openCompareModal(days = state.compareDays) {
           .map((p) => {
             const c = (p.changes && p.changes[chgKey]) || { amount: 0, pct: 0 };
             const fc = formatChange(c.amount, c.pct, data.currency);
-            return `<td><span class="change-pill ${fc.cls}">${fc.text}</span></td>`;
+            return `<td><span class="change-pill ${fc.cls}">${escapeHtml(fc.text)}</span></td>`;
           })
           .join("")}
       </tr>
@@ -1024,7 +984,7 @@ async function openCompareModal(days = state.compareDays) {
         ${prods
           .map(
             (p) =>
-              `<td><strong class="${p.deal_score === maxScore ? "accent-green" : ""}">${p.deal_score}/100</strong> <span class="badge ${badgeClass(p.deal_badge)}">${p.deal_badge}</span></td>`
+              `<td><strong class="${p.deal_score === maxScore ? "accent-green" : ""}">${Number(p.deal_score)}/100</strong> <span class="badge ${badgeClass(p.deal_badge)}">${escapeHtml(p.deal_badge)}</span></td>`
           )
           .join("")}
       </tr>
@@ -1153,10 +1113,10 @@ async function loadAlerts() {
       row.className = "retailer-row";
       row.innerHTML = `
         <div class="retailer-meta">
-          <strong>${a.product_name} (${a.region})</strong>
-          <span class="retailer-status">Target: ≤ ${fmtPrice(a.target_price, a.currency)} • Channel: ${a.channel}${a.last_triggered_at ? ` • Last triggered: ${a.last_triggered_at}` : ""}</span>
+          <strong>${escapeHtml(a.product_name)} (${escapeHtml(a.region)})</strong>
+          <span class="retailer-status">Target: ≤ ${escapeHtml(fmtPrice(a.target_price, a.currency))} • Channel: ${escapeHtml(a.channel)}${a.last_triggered_at ? ` • Last triggered: ${escapeHtml(a.last_triggered_at)}` : ""}</span>
         </div>
-        <button class="btn btn-danger btn-sm del-alert-btn" data-id="${a.id}">Delete</button>
+        <button class="btn btn-danger btn-sm del-alert-btn" data-id="${Number(a.id)}">Delete</button>
       `;
       row.querySelector(".del-alert-btn").addEventListener("click", async () => {
         await fetchJSON(`/api/alerts/${a.id}`, { method: "DELETE" });
@@ -1177,8 +1137,8 @@ async function loadAlerts() {
       row.className = "retailer-row";
       row.innerHTML = `
         <div class="retailer-meta">
-          <strong>${ev.product_name} (${ev.region}) — ${fmtPrice(ev.triggered_price, ev.currency)} on ${ev.retailer}</strong>
-          <span class="retailer-status">Target was ${fmtPrice(ev.target_price, ev.currency)} • ${ev.channel} (${ev.delivery_status}) • ${ev.created_at}</span>
+          <strong>${escapeHtml(ev.product_name)} (${escapeHtml(ev.region)}) — ${escapeHtml(fmtPrice(ev.triggered_price, ev.currency))} on ${escapeHtml(ev.retailer)}</strong>
+          <span class="retailer-status">Target was ${escapeHtml(fmtPrice(ev.target_price, ev.currency))} • ${escapeHtml(ev.channel)} (${escapeHtml(ev.delivery_status)}) • ${escapeHtml(ev.created_at)}</span>
         </div>
       `;
       trigList.appendChild(row);
@@ -1190,7 +1150,7 @@ async function openAlertsModal(prefillProductId = null, prefillPrice = null) {
   const prodData = await fetchJSON(`/api/products?region=${state.region}`);
   const sel = document.getElementById("alertProductSelect");
   sel.innerHTML = prodData.products
-    .map((p) => `<option value="${p.id}">${p.name} (${fmtPrice(p.best_price, p.currency)})</option>`)
+    .map((p) => `<option value="${Number(p.id)}">${escapeHtml(p.name)} (${escapeHtml(fmtPrice(p.best_price, p.currency))})</option>`)
     .join("");
 
   document.getElementById("alertRegionSelect").value = state.region;
@@ -1214,30 +1174,6 @@ document.getElementById("detailAlertBtn").addEventListener("click", async () => 
   openAlertsModal(productId, data.product.best_price);
 });
 
-document.getElementById("alertChannelSelect").addEventListener("change", (e) => {
-  const ch = e.target.value;
-  const lbl = document.getElementById("alertDestLabel");
-  const txt = document.getElementById("alertDestText");
-  const inp = document.getElementById("alertDestInput");
-  if (ch === "in_app") {
-    lbl.classList.add("hidden");
-    inp.required = false;
-  } else {
-    lbl.classList.remove("hidden");
-    inp.required = true;
-    if (ch === "discord") {
-      txt.textContent = "Discord Webhook URL";
-      inp.placeholder = "https://discord.com/api/webhooks/...";
-    } else if (ch === "telegram") {
-      txt.textContent = "Telegram Chat ID (uses TELEGRAM_BOT_TOKEN env var)";
-      inp.placeholder = "e.g., 123456789 or @channelname";
-    } else {
-      txt.textContent = "Recipient Email Address (uses SMTP_* env vars)";
-      inp.placeholder = "you@example.com";
-    }
-  }
-});
-
 document.getElementById("alertForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const fd = new FormData(e.target);
@@ -1245,8 +1181,8 @@ document.getElementById("alertForm").addEventListener("submit", async (e) => {
     product_id: Number(fd.get("product_id")),
     region: fd.get("region"),
     target_price: Number(fd.get("target_price")),
-    channel: fd.get("channel"),
-    destination: String(fd.get("destination") || ""),
+    channel: "in_app",
+    destination: "",
   };
   await fetchJSON("/api/alerts", {
     method: "POST",
@@ -1254,16 +1190,6 @@ document.getElementById("alertForm").addEventListener("submit", async (e) => {
     body: JSON.stringify(payload),
   });
   showBanner("Price-drop alert created!");
-  await loadAlerts();
-});
-
-document.getElementById("checkAlertsBtn").addEventListener("click", async () => {
-  const res = await fetchJSON("/api/alerts/check", { method: "POST" });
-  showBanner(
-    res.count > 0
-      ? `${res.count} price-drop alert(s) triggered.`
-      : "Checked all active alerts — none below target yet."
-  );
   await loadAlerts();
 });
 

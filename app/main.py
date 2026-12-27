@@ -6,10 +6,10 @@ from datetime import date
 from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.alerts import check_and_trigger_alerts
 from app.database import get_conn, init_db
@@ -21,6 +21,12 @@ from app.deals import (
 )
 from app.fetcher import run_daily_price_check
 from app.fx import get_fx_snapshot, refresh_fx_rates
+from app.security import (
+    is_allowed_discord_webhook,
+    is_allowed_retailer_url,
+    is_valid_http_url,
+    require_admin,
+)
 from app.seo import CATEGORY_PAGES, PageMeta, category_page, home_page, product_page, public_url, render_page
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -79,6 +85,14 @@ class RetailerInput(BaseModel):
     url: str
     price: float = Field(..., gt=0)
 
+    @field_validator("url")
+    @classmethod
+    def validate_retailer_url(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not is_allowed_retailer_url(cleaned):
+            raise ValueError("Retailer URL must be http(s) on an allowlisted retailer domain")
+        return cleaned
+
 
 class ProductCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=160)
@@ -91,6 +105,14 @@ class ProductCreate(BaseModel):
     msrp: float = Field(..., gt=0)
     image_url: str = ""
     listings: list[RetailerInput] = Field(..., min_length=1)
+
+    @field_validator("image_url")
+    @classmethod
+    def validate_image_url(cls, v: str) -> str:
+        cleaned = v.strip()
+        if cleaned and not is_valid_http_url(cleaned):
+            raise ValueError("Image URL must be a valid public http(s) URL")
+        return cleaned
 
 
 class ManualPriceUpdate(BaseModel):
@@ -157,6 +179,14 @@ def serve_index(request: Request):
     meta = _page_meta(request)
     page = render_page(index_path.read_text(encoding="utf-8"), meta)
     return HTMLResponse(page, status_code=200 if meta.found else 404)
+
+
+@app.get("/admin", include_in_schema=False)
+def serve_admin():
+    admin_path = STATIC_DIR / "admin.html"
+    if not admin_path.exists():
+        raise HTTPException(status_code=404, detail="Admin page not found")
+    return HTMLResponse(admin_path.read_text(encoding="utf-8"))
 
 
 @app.get("/api/products")
@@ -279,7 +309,7 @@ def get_product_detail(
     return {"product": summary, "history": history}
 
 
-@app.post("/api/products", status_code=201)
+@app.post("/api/products", status_code=201, dependencies=[Depends(require_admin)])
 def create_product(payload: ProductCreate):
     today_str = date.today().isoformat()
     with get_conn() as conn:
@@ -323,7 +353,7 @@ def create_product(payload: ProductCreate):
     return {"product": summary}
 
 
-@app.delete("/api/products/{product_id}")
+@app.delete("/api/products/{product_id}", dependencies=[Depends(require_admin)])
 def delete_product(product_id: int):
     with get_conn() as conn:
         cur = conn.execute("DELETE FROM products WHERE id = ?", (product_id,))
@@ -332,7 +362,7 @@ def delete_product(product_id: int):
     return {"deleted": True, "product_id": product_id}
 
 
-@app.post("/api/products/{product_id}/price")
+@app.post("/api/products/{product_id}/price", dependencies=[Depends(require_admin)])
 async def update_manual_price(product_id: int, payload: ManualPriceUpdate):
     today_str = date.today().isoformat()
     with get_conn() as conn:
@@ -381,32 +411,71 @@ class AlertCreate(BaseModel):
     channel: Literal["in_app", "discord", "telegram", "email"] = "in_app"
     destination: str = ""
 
+    @model_validator(mode="after")
+    def validate_alert_channel(self) -> "AlertCreate":
+        if self.channel == "discord" and not is_allowed_discord_webhook(self.destination):
+            raise ValueError("Discord webhook must start with https://discord.com/api/webhooks/")
+        return self
+
+
+def _get_alert_token(request: Request) -> str:
+    return request.headers.get("X-Alert-Token", "").strip()[:128]
+
+
+def _sanitize_alert_row(row_dict: dict) -> dict:
+    row_dict.pop("destination", None)
+    row_dict.pop("owner_token", None)
+    return row_dict
+
 
 @app.get("/api/alerts")
-def list_alerts():
+def list_alerts(request: Request):
+    token = _get_alert_token(request)
+    if not token:
+        return {"alerts": [], "events": []}
     with get_conn() as conn:
         alerts = [
-            dict(r)
+            _sanitize_alert_row(dict(r))
             for r in conn.execute(
                 """
-                SELECT a.*, p.name AS product_name, p.category
+                SELECT a.id, a.product_id, a.region, a.target_price, a.currency,
+                       a.channel, a.active, a.last_triggered_at, a.created_at,
+                       p.name AS product_name, p.category
                 FROM price_alerts a
                 JOIN products p ON p.id = a.product_id
+                WHERE a.owner_token = ?
                 ORDER BY a.id DESC
-                """
+                """,
+                (token,),
             ).fetchall()
         ]
         events = [
             dict(r)
             for r in conn.execute(
-                "SELECT * FROM alert_events ORDER BY id DESC LIMIT 20"
+                """
+                SELECT e.*
+                FROM alert_events e
+                JOIN price_alerts a ON a.id = e.alert_id
+                WHERE a.owner_token = ?
+                ORDER BY e.id DESC
+                LIMIT 20
+                """,
+                (token,),
             ).fetchall()
         ]
     return {"alerts": alerts, "events": events}
 
 
 @app.post("/api/alerts", status_code=201)
-def create_alert(payload: AlertCreate):
+def create_alert(payload: AlertCreate, request: Request):
+    if payload.channel != "in_app":
+        raise HTTPException(
+            status_code=422,
+            detail="Only in_app alerts are available on the public endpoint",
+        )
+    token = _get_alert_token(request)
+    if not token:
+        raise HTTPException(status_code=422, detail="Missing X-Alert-Token header")
     curr = "USD" if payload.region == "GLOBAL" else REGION_CURRENCY_MAP.get(payload.region, "USD")
     with get_conn() as conn:
         prod = conn.execute("SELECT id FROM products WHERE id = ?", (payload.product_id,)).fetchone()
@@ -414,8 +483,8 @@ def create_alert(payload: AlertCreate):
             raise HTTPException(status_code=404, detail="Product not found")
         cur = conn.execute(
             """
-            INSERT INTO price_alerts (product_id, region, target_price, currency, channel, destination)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO price_alerts (product_id, region, target_price, currency, channel, destination, owner_token)
+            VALUES (?, ?, ?, ?, ?, '', ?)
             """,
             (
                 payload.product_id,
@@ -423,38 +492,46 @@ def create_alert(payload: AlertCreate):
                 round(payload.target_price, 2),
                 curr,
                 payload.channel,
-                payload.destination.strip(),
+                token,
             ),
         )
         alert_id = cur.lastrowid
         row = conn.execute(
             """
-            SELECT a.*, p.name AS product_name, p.category
+            SELECT a.id, a.product_id, a.region, a.target_price, a.currency,
+                   a.channel, a.active, a.last_triggered_at, a.created_at,
+                   p.name AS product_name, p.category
             FROM price_alerts a
             JOIN products p ON p.id = a.product_id
             WHERE a.id = ?
             """,
             (alert_id,),
         ).fetchone()
-    return {"alert": dict(row)}
+    return {"alert": _sanitize_alert_row(dict(row))}
 
 
 @app.delete("/api/alerts/{alert_id}")
-def delete_alert(alert_id: int):
+def delete_alert(alert_id: int, request: Request):
+    token = _get_alert_token(request)
+    if not token:
+        raise HTTPException(status_code=404, detail="Alert not found")
     with get_conn() as conn:
-        cur = conn.execute("DELETE FROM price_alerts WHERE id = ?", (alert_id,))
+        cur = conn.execute(
+            "DELETE FROM price_alerts WHERE id = ? AND owner_token = ?",
+            (alert_id, token),
+        )
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Alert not found")
     return {"deleted": True, "alert_id": alert_id}
 
 
-@app.post("/api/alerts/check")
+@app.post("/api/alerts/check", dependencies=[Depends(require_admin)])
 async def check_alerts_now():
     triggered = await check_and_trigger_alerts()
     return {"triggered": triggered, "count": len(triggered)}
 
 
-@app.post("/api/refresh")
+@app.post("/api/refresh", dependencies=[Depends(require_admin)])
 async def trigger_refresh(product_id: Optional[int] = None):
     result = await run_daily_price_check(product_id=product_id)
     return result

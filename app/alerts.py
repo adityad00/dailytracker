@@ -10,6 +10,7 @@ import httpx
 
 from app.database import get_conn
 from app.deals import CURRENCY_META, compute_product_summary
+from app.security import is_allowed_discord_webhook
 
 
 def _fmt_money(amount: float, currency: str) -> str:
@@ -23,8 +24,10 @@ async def _send_discord(webhook_url: str, message: str) -> str:
     url = webhook_url.strip() or os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
     if not url:
         return "skipped (no webhook URL)"
+    if not is_allowed_discord_webhook(url):
+        return "failed (invalid webhook)"
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
             r = await client.post(url, json={"content": message})
             return "sent" if r.status_code in (200, 204) else f"failed ({r.status_code})"
     except Exception:

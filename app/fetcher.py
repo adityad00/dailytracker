@@ -8,11 +8,12 @@ from typing import Optional
 import httpx
 from bs4 import BeautifulSoup
 
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from app.alerts import check_and_trigger_alerts
 from app.database import get_conn
 from app.fx import refresh_fx_rates
+from app.security import is_allowed_retailer_url
 
 ASIN_RE = re.compile(r"/(?:dp|gp/product)/([A-Z0-9]{10})")
 
@@ -158,8 +159,8 @@ async def fetch_listing_price(retailer: str, url: str) -> tuple[Optional[float],
     Attempt a live HTTP fetch of a retailer URL.
     Returns (price, status_note). Never raises on network/anti-bot failures.
     """
-    if not url or not url.startswith("http"):
-        return None, "invalid_url"
+    if not is_allowed_retailer_url(url):
+        return None, "blocked_url"
 
     if "amazon" in retailer.lower():
         api_price = await _fetch_amazon_via_optional_api(url)
@@ -167,8 +168,23 @@ async def fetch_listing_price(retailer: str, url: str) -> tuple[Optional[float],
             return api_price, "live_api"
 
     try:
-        async with httpx.AsyncClient(headers=HEADERS, timeout=8.0, follow_redirects=True) as client:
-            resp = await client.get(url)
+        async with httpx.AsyncClient(headers=HEADERS, timeout=8.0, follow_redirects=False) as client:
+            current_url = url
+            resp = None
+            for _ in range(4):
+                resp = await client.get(current_url)
+                if resp.status_code in (301, 302, 303, 307, 308):
+                    location = resp.headers.get("location", "").strip()
+                    next_url = urljoin(current_url, location)
+                    if not is_allowed_retailer_url(next_url):
+                        return None, "blocked_redirect"
+                    current_url = next_url
+                    continue
+                break
+            if resp is None:
+                return None, "network_error"
+            if resp.status_code in (301, 302, 303, 307, 308):
+                return None, "too_many_redirects"
             if resp.status_code in (403, 429, 503):
                 return None, f"blocked_{resp.status_code}"
             if resp.status_code >= 400:

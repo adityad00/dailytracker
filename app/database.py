@@ -84,6 +84,7 @@ def init_db() -> None:
                 currency TEXT NOT NULL DEFAULT 'USD',
                 channel TEXT NOT NULL CHECK (channel IN ('in_app', 'discord', 'telegram', 'email')),
                 destination TEXT NOT NULL DEFAULT '',
+                owner_token TEXT NOT NULL DEFAULT '',
                 active INTEGER NOT NULL DEFAULT 1,
                 last_triggered_at TEXT,
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -107,6 +108,7 @@ def init_db() -> None:
 
         _migrate_products_table(conn)
         _migrate_retailer_listings(conn)
+        _migrate_price_alerts(conn)
 
         count = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]
         if count == 0:
@@ -801,6 +803,13 @@ def _seed_product_images(conn: sqlite3.Connection) -> None:
         WHERE category = 'RAM'
         """
     )
+
+
+def _migrate_price_alerts(conn: sqlite3.Connection) -> None:
+    """Add owner_token column to price_alerts for per-browser alert isolation."""
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(price_alerts)").fetchall()]
+    if "owner_token" not in cols:
+        conn.execute("ALTER TABLE price_alerts ADD COLUMN owner_token TEXT NOT NULL DEFAULT ''")
 
 
 def _migrate_retailer_listings(conn: sqlite3.Connection) -> None:
