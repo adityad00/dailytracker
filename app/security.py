@@ -3,6 +3,8 @@ from __future__ import annotations
 import ipaddress
 import os
 import secrets
+from pathlib import Path
+from typing import Optional
 from urllib.parse import urlparse
 
 from fastapi import HTTPException, Request
@@ -57,6 +59,65 @@ ALLOWED_RETAILER_DOMAINS: frozenset[str] = frozenset(
 )
 
 DISCORD_WEBHOOK_PREFIX = "https://discord.com/api/webhooks/"
+DEFAULT_ADMIN_IPS_FILE = Path(__file__).resolve().parent.parent / "admin_ips.txt"
+
+
+def _load_allowed_admin_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    """Load allowed admin IPs/CIDRs from admin_ips.txt and ADMIN_ALLOWED_IPS env var."""
+    entries: list[str] = []
+
+    file_override = os.environ.get("ADMIN_ALLOWED_IPS_FILE", "").strip()
+    ips_file = Path(file_override) if file_override else DEFAULT_ADMIN_IPS_FILE
+    if ips_file.is_file():
+        for raw_line in ips_file.read_text(encoding="utf-8").splitlines():
+            line = raw_line.split("#", 1)[0].strip()
+            if line:
+                entries.append(line)
+
+    env_ips = os.environ.get("ADMIN_ALLOWED_IPS", "").strip()
+    if env_ips:
+        for part in env_ips.split(","):
+            cleaned = part.strip()
+            if cleaned:
+                entries.append(cleaned)
+
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for entry in entries:
+        try:
+            networks.append(ipaddress.ip_network(entry, strict=False))
+        except ValueError:
+            continue
+    return networks
+
+
+def _extract_client_ip(request: Request) -> Optional[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    """Extract visitor IP from proxy headers (Cloudflare / Railway) or socket peer."""
+    candidates: list[str] = []
+    cf_ip = request.headers.get("CF-Connecting-IP", "").strip()
+    if cf_ip:
+        candidates.append(cf_ip)
+    xff = request.headers.get("X-Forwarded-For", "").strip()
+    if xff:
+        candidates.append(xff.split(",", 1)[0].strip())
+    if request.client and request.client.host:
+        candidates.append(request.client.host.strip())
+
+    for raw in candidates:
+        try:
+            return ipaddress.ip_address(raw)
+        except ValueError:
+            continue
+    return None
+
+
+def require_admin_ip(request: Request) -> None:
+    """Enforce admin IP allowlist when entries exist in admin_ips.txt or ADMIN_ALLOWED_IPS."""
+    networks = _load_allowed_admin_networks()
+    if not networks:
+        return
+    client_ip = _extract_client_ip(request)
+    if client_ip is None or not any(client_ip in net for net in networks):
+        raise HTTPException(status_code=403, detail="IP address not authorized")
 
 
 def _is_blocked_host(hostname: str) -> bool:
@@ -113,7 +174,9 @@ def is_allowed_discord_webhook(url: str) -> bool:
 
 
 def require_admin(request: Request) -> None:
-    """Enforce ADMIN_SECRET via X-Admin-Secret or Bearer token using constant-time compare."""
+    """Enforce admin IP allowlist (if configured) and ADMIN_SECRET via constant-time compare."""
+    require_admin_ip(request)
+
     expected = os.environ.get("ADMIN_SECRET", "").strip()
     if not expected:
         raise HTTPException(status_code=401, detail="Admin authentication required")

@@ -26,6 +26,7 @@ from app.security import (
     is_allowed_retailer_url,
     is_valid_http_url,
     require_admin,
+    require_admin_ip,
 )
 from app.seo import CATEGORY_PAGES, PageMeta, category_page, home_page, product_page, public_url, render_page
 
@@ -181,7 +182,7 @@ def serve_index(request: Request):
     return HTMLResponse(page, status_code=200 if meta.found else 404)
 
 
-@app.get("/admin", include_in_schema=False)
+@app.get("/admin", include_in_schema=False, dependencies=[Depends(require_admin_ip)])
 def serve_admin():
     admin_path = STATIC_DIR / "admin.html"
     if not admin_path.exists():

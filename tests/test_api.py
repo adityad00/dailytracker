@@ -504,3 +504,26 @@ def test_a4_alerts_privacy_and_browser_isolation(client: TestClient):
 
     del_a = client.delete(f"/api/alerts/{alert_obj['id']}", headers=browser_a)
     assert del_a.status_code == 200
+
+
+def test_admin_ip_allowlist_from_file_and_env(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    ip_file = tmp_path / "admin_ips.txt"
+    ip_file.write_text("# office\n203.0.113.10\n", encoding="utf-8")
+    monkeypatch.setenv("ADMIN_ALLOWED_IPS_FILE", str(ip_file))
+    monkeypatch.setenv("ADMIN_ALLOWED_IPS", "198.51.100.0/24")
+
+    # Unauthorized IP is blocked from /admin and write APIs even with valid secret
+    bad_headers = {**ADMIN_HEADERS, "X-Forwarded-For": "192.0.2.99"}
+    assert client.get("/admin", headers=bad_headers).status_code == 403
+    assert client.post("/api/refresh", headers=bad_headers).status_code == 403
+
+    # IP listed in file is allowed
+    file_ok = {**ADMIN_HEADERS, "X-Forwarded-For": "203.0.113.10"}
+    assert client.get("/admin", headers=file_ok).status_code == 200
+
+    # IP in env var CIDR is allowed (including via CF-Connecting-IP)
+    env_ok = {**ADMIN_HEADERS, "CF-Connecting-IP": "198.51.100.42"}
+    assert client.get("/admin", headers=env_ok).status_code == 200
+    assert client.post("/api/alerts/check", headers=env_ok).status_code == 200
