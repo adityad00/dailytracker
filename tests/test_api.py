@@ -16,6 +16,8 @@ def client(tmp_path: Path):
     db_file = tmp_path / "test_tracker.db"
     os.environ["TRACKER_DB_PATH"] = str(db_file)
     os.environ["ADMIN_SECRET"] = "test-admin-secret"
+    os.environ["ADMIN_ALLOWED_IPS_FILE"] = str(tmp_path / "empty_admin_ips.txt")
+    os.environ.pop("ADMIN_ALLOWED_IPS", None)
 
     # Reload database module path before app lifespan
     from app import database
