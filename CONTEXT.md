@@ -9,7 +9,7 @@
 - **GitHub Repository**: https://github.com/adityad00/dailytracker (`main` branch; pushes trigger automatic Railway redeploys)
 - **DNS Provider**: Spaceship (`pixelbugle.com`) — `CNAME deals -> fvoabxhi.up.railway.app` and `TXT _railway-verify.deals`
 - **Persistent Storage (Railway)**: Volume mounted at `/data` with `TRACKER_DB_PATH=/data/tracker.db`
-- **SEO**: `robots.txt` and dynamic `sitemap.xml` are live; `https://deals.pixelbugle.com/sitemap.xml` is submitted in Google Search Console (`sc-domain:pixelbugle.com`) with priority indexing requested.
+- **SEO**: `robots.txt`, dynamic `sitemap.xml`, RSS feed (`/deals.xml`), JSON-LD (`WebSite` + `Product`/`Offer`), and product `og:image` tags are live; `https://deals.pixelbugle.com/sitemap.xml` is submitted in Google Search Console (`sc-domain:pixelbugle.com`) and Bing Webmaster Tools.
 
 ---
 
@@ -21,16 +21,20 @@
 ### File Map
 | File | Responsibility |
 |---|---|
-| `app/main.py` | FastAPI app, lifespan (DB init, FX refresh, 24h background scheduler), REST endpoints, `/health`, `/robots.txt`, `/sitemap.xml` |
-| `app/database.py` | SQLite schema, safe migrations (`_migrate_products_table`, `_migrate_retailer_listings`), 365-day price history seeding/backfill, 10-region listings, `VERIFIED_PRODUCT_IMAGES` |
+| `app/main.py` | FastAPI app, lifespan (DB init, FX refresh, 24h scheduler), REST endpoints, `/admin`, `/api/admin/visitors`, `/health`, `/robots.txt`, `/sitemap.xml`, `/deals.xml` |
+| `app/security.py` | Admin auth (`ADMIN_SECRET`), IP allowlist (`admin_ips.txt` + `ADMIN_ALLOWED_IPS`), SSRF retailer/webhook allowlists |
+| `app/seo.py` | Dynamic `<title>`, canonicals, `og:image`, RSS link, and unicode-escaped JSON-LD (`WebSite` / `Product` + `Offer`) |
+| `app/database.py` | SQLite schema (`products`, `retailer_listings`, `price_history`, `price_alerts`, `alert_events`, `page_views`), safe migrations, 365-day seeding, 10-region listings |
 | `app/deals.py` | `compute_product_summary`, `get_product_history`, `get_market_trend`, `get_compare_data`, Deal Score (`0–100`) & badges (`All-Time Low`, `Great Deal`, `Good Deal`, `Fair Price`) |
-| `app/fetcher.py` | Hybrid daily price checker, HTML price/image extractors, optional multi-region `RAINFOREST_API_KEY` / `KEEPA_API_KEY` Amazon lookups |
+| `app/fetcher.py` | Hybrid daily price checker (`follow_redirects=False` + allowlist check), HTML price/image extractors, optional `RAINFOREST_API_KEY` / `KEEPA_API_KEY` |
 | `app/fx.py` | Live USD exchange rates via `open.er-api.com` (24h cache, automatic static fallback) |
-| `app/alerts.py` | Price-drop alert evaluator & delivery (`in_app`, `discord`, `telegram`, `email` SMTP) |
-| `static/index.html` | Editorial dark/light UI, 3-zone hero + centered chart, Deal cards, Catalog table, Compare/Detail/Alerts/Track modals |
+| `app/alerts.py` | Price-drop alert evaluator & delivery (`in_app`, plus server-side `discord`/`telegram`/`email` with Discord webhook allowlist) |
+| `static/index.html` | Public read-only editorial dark/light UI, hero + chart, Deal cards, Catalog table, Compare/Detail/In-App Alerts modals |
+| `static/admin.html` | Protected `/admin` console (IP-restricted + `ADMIN_SECRET`) for Visitor Analytics, Sync, Add Product, Price Updates, Delete, and Alert Checks |
 | `static/styles.css` | Dark (`#070709`) & Light (`#f5f5f3`) theme tokens, tactile SVG grain, pill controls, studio product media frames |
-| `static/app.js` | State management, Chart.js rendering, SVG sparklines, URL query sync (`?region=...&category=...&product=...`), CSV export |
-| `tests/test_api.py` | `pytest` suite (**23 tests** covering API, filters, regions, FX, compare, SEO, and alerts) |
+| `static/app.js` | XSS-escaped rendering (`escapeHtml`, `safeHttpUrl`), Chart.js charts, SVG sparklines, per-browser `X-Alert-Token`, Copy Deal button, URL query sync, CSV export |
+| `admin_ips.txt` | Authorized IPv4/IPv6/CIDR allowlist for `/admin` and admin write APIs |
+| `tests/test_api.py` | `pytest` suite (**31 tests** covering API, filters, regions, FX, compare, SEO/RSS/JSON-LD, A1–A4 security, IP allowlist, and visitor analytics) |
 
 ---
 
@@ -44,18 +48,26 @@
 ### Regions & Currencies (10 Countries + Global)
 `US` (`USD $`), `IN` (`INR ₹`), `UK` (`GBP £`), `EU` (`EUR €`), `CA` (`CAD CA$`), `AU` (`AUD A$`), `JP` (`JPY ¥`), `SG` (`SGD S$`), `AE` (`AED`), `BR` (`BRL R$`), and `GLOBAL` (compares all regions in `USD $` using live FX rates).
 
-### Analytics, Comparison & Alerts
+### Analytics, Comparison, Security & Admin
 - **Hero Price Index**: Live index price, `% change` badge, `Period High` / `Period Low` / `Baseline` callouts, dashed baseline, and `Today / 1W / 1M / 1Y` timeframe switcher.
-- **Side-by-Side Comparison**: Select 2–3 items via table checkboxes to compare specs, best price, `$/GB`, 30d avg, ATL, and overlaid price history.
-- **Price-Drop Alerts**: Set target prices per product & region; evaluated on every 24h sync, manual price update, or `Check Alerts Now`.
+- **Side-by-Side Comparison & Sharing**: Compare 2–3 items via checkboxes; 1-click **Copy** button on deal cards copies formatted deal summary + direct `?product=` link.
+- **Privacy-Friendly Visitor Analytics (`/admin`)**: Tracks human page views in `page_views` (daily salted `visitor_hash`, bots excluded) with ISO country detection (`CF-IPCountry` or background `api.country.is` lookup), displayed in `/admin` (Today, 7d, All-Time, Daily 14d, Top Pages 7d, Top Countries 7d).
+- **Security Hardening (A1–A4)**:
+  - **A1**: Write routes require `ADMIN_SECRET` (`X-Admin-Secret` / Bearer); write controls removed from public UI and moved to `/admin`.
+  - **A2**: `escapeHtml()` & `safeHttpUrl()` across all frontend renderers; `http(s)` URL validation on server.
+  - **A3**: SSRF retailer domain allowlist + `https://discord.com/api/webhooks/` prefix check + `follow_redirects=False`.
+  - **A4**: Public alerts restricted to `in_app` only, isolated per browser via `X-Alert-Token`, with `destination` omitted from API responses.
+  - **Admin IP Allowlist**: Combined from `admin_ips.txt` and `ADMIN_ALLOWED_IPS` env var.
 
 ---
 
 ## 4. Environment Variables (Railway)
 - **Required for persistence**: `TRACKER_DB_PATH=/data/tracker.db`
+- **Required for `/admin` & writes**: `ADMIN_SECRET` (random 32+ char secret)
+- **Optional (Admin IP allowlist)**: `ADMIN_ALLOWED_IPS` (comma-separated IPs/CIDRs, merged with `admin_ips.txt`), `ADMIN_ALLOWED_IPS_FILE`
 - **Optional (Live Amazon API)**: `KEEPA_API_KEY`, `RAINFOREST_API_KEY`
 - **Optional (Alert Channels)**:
-  - Discord: `DISCORD_WEBHOOK_URL` (or per-alert webhook URL in UI)
+  - Discord: `DISCORD_WEBHOOK_URL`
   - Telegram: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
   - Email: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`
 
@@ -63,16 +75,17 @@
 
 ## 5. Local Development & Testing (Windows PowerShell)
 ```powershell
-# Run tests (23 tests)
+# Run tests (31 tests)
 .\.venv\Scripts\python.exe -m pytest -v
 
 # Start local dev server
+$env:ADMIN_SECRET="dev-secret"
 .\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8000
 ```
 
 ---
 
 ## 6. Pending / Optional Next Steps
-1. **Bing & DuckDuckGo**: Import `pixelbugle.com` into Bing Webmaster Tools from Google Search Console and submit `https://deals.pixelbugle.com/sitemap.xml`.
-2. **Cross-Linking**: Add a **"GPU & RAM Deals"** link in `pixelbugle.com` navigation pointing to `https://deals.pixelbugle.com`.
-3. **Live API Keys**: Add `KEEPA_API_KEY` or `RAINFOREST_API_KEY` in Railway Variables when ready for 100% live Amazon pricing.
+1. **Cross-Linking**: Add a **"GPU & RAM Deals"** link in `pixelbugle.com` navigation pointing to `https://deals.pixelbugle.com`.
+2. **Live API Keys**: Add `KEEPA_API_KEY` or `RAINFOREST_API_KEY` in Railway Variables when ready for 100% live Amazon pricing.
+3. **Community Distribution**: Share all-time-low deal links in `r/IndianGaming`, `r/buildapcsales`, and PC-building Discords.
