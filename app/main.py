@@ -11,6 +11,7 @@ from typing import Literal, Optional
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
+import httpx
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.alerts import check_and_trigger_alerts
@@ -178,6 +179,9 @@ def _page_meta(request: Request) -> PageMeta:
 BOT_UA_MARKERS = ("bot", "crawl", "spider", "slurp", "bingpreview", "headless", "curl/", "wget/")
 
 
+_IP_COUNTRY_CACHE: dict[str, str] = {}
+
+
 def _extract_visitor_country(request: Request) -> str:
     """Read visitor ISO country code from Cloudflare / proxy headers."""
     for header in ("CF-IPCountry", "X-Country-Code", "CloudFront-Viewer-Country", "X-Vercel-IP-Country"):
@@ -185,6 +189,35 @@ def _extract_visitor_country(request: Request) -> str:
         if val and val not in ("XX", "T1", "UNKNOWN") and len(val) <= 8:
             return val
     return "Unknown"
+
+
+async def _lookup_country_by_ip(ip_str: str) -> Optional[str]:
+    """Lookup 2-letter ISO country code for a public IP address."""
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            resp = await client.get(f"https://api.country.is/{ip_str}")
+            if resp.status_code == 200:
+                code = str(resp.json().get("country", "")).strip().upper()
+                if code and code not in ("XX", "T1", "UNKNOWN") and len(code) <= 8:
+                    return code
+    except Exception:
+        pass
+    return None
+
+
+async def _resolve_country_and_update(row_id: int, ip_str: str) -> None:
+    """Resolve country in the background and update the page_views row."""
+    code = await _lookup_country_by_ip(ip_str)
+    if not code:
+        return
+    if len(_IP_COUNTRY_CACHE) >= 2048:
+        _IP_COUNTRY_CACHE.clear()
+    _IP_COUNTRY_CACHE[ip_str] = code
+    try:
+        with get_conn() as conn:
+            conn.execute("UPDATE page_views SET country = ? WHERE id = ?", (code, row_id))
+    except Exception:
+        pass
 
 
 def _record_page_view(request: Request) -> None:
@@ -202,25 +235,39 @@ def _record_page_view(request: Request) -> None:
     salt = os.environ.get("ADMIN_SECRET", "sp-salt")
     visitor_hash = hashlib.sha256(f"{visit_date}:{ip_str}:{salt}".encode("utf-8")).hexdigest()[:16]
     country = _extract_visitor_country(request)
+    needs_geo_lookup = False
+    if (
+        country == "Unknown"
+        and client_ip is not None
+        and not (client_ip.is_private or client_ip.is_loopback or client_ip.is_reserved)
+    ):
+        cached = _IP_COUNTRY_CACHE.get(ip_str)
+        if cached:
+            country = cached
+        else:
+            needs_geo_lookup = True
 
     q = str(request.url.query or "").strip()
     path_label = f"/?{q[:120]}" if q else "/"
 
     try:
         with get_conn() as conn:
-            conn.execute(
+            cur = conn.execute(
                 """
                 INSERT INTO page_views (visit_date, path, visitor_hash, country, user_agent)
                 VALUES (?, ?, ?, ?, ?)
                 """,
                 (visit_date, path_label, visitor_hash, country, ua[:120]),
             )
+            row_id = cur.lastrowid
+        if needs_geo_lookup and row_id:
+            asyncio.create_task(_resolve_country_and_update(row_id, ip_str))
     except Exception:
         pass
 
 
 @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
-def serve_index(request: Request):
+async def serve_index(request: Request):
     index_path = STATIC_DIR / "index.html"
     if not index_path.exists():
         return {"message": "SiliconPulse API is running. Frontend not found."}

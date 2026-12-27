@@ -551,3 +551,22 @@ def test_admin_visitors_analytics(client: TestClient):
     countries = {c["country"]: c["views"] for c in data["top_countries"]}
     assert countries.get("IN") == 1
     assert countries.get("US") == 1
+
+
+def test_visitor_ip_geolocation_fallback(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    from app import main as app_main
+
+    app_main._IP_COUNTRY_CACHE.clear()
+
+    async def fake_lookup(ip_str: str) -> str | None:
+        return "DE" if ip_str == "8.8.4.4" else None
+
+    monkeypatch.setattr(app_main, "_lookup_country_by_ip", fake_lookup)
+
+    # First visit without CF-IPCountry triggers background lookup for 8.8.4.4
+    assert client.get("/", headers={"X-Forwarded-For": "8.8.4.4", "User-Agent": "Mozilla/5.0"}).status_code == 200
+
+    res = client.get("/api/admin/visitors", headers=ADMIN_HEADERS)
+    assert res.status_code == 200
+    countries = {c["country"]: c["views"] for c in res.json()["top_countries"]}
+    assert countries.get("DE") == 1
