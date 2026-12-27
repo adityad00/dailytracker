@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+from html import escape as html_escape
 import os
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
@@ -156,6 +157,46 @@ def sitemap_xml():
     return Response(content=xml, media_type="application/xml")
 
 
+@app.get("/deals.xml")
+def deals_rss(region: RegionType = "US"):
+    """RSS 2.0 feed of top hardware deals."""
+    with get_conn() as conn:
+        rows = conn.execute("SELECT * FROM products").fetchall()
+        summaries = [compute_product_summary(conn, r, region=region) for r in rows]
+    summaries.sort(key=lambda x: (x["deal_score"], x["pct_below_avg"]), reverse=True)
+    top = summaries[:15]
+
+    items_xml = []
+    for item in top:
+        link = html_escape(public_url(f"?product={item['id']}&region={region}"))
+        title = html_escape(f"{item['name']} — {item['currency']} {item['best_price']} ({item['deal_badge']})")
+        desc = html_escape(
+            f"{item['specs']} | Best on {item.get('best_retailer') or 'Retailer'}: "
+            f"{item['currency']} {item['best_price']} (MSRP {item['msrp']}, "
+            f"{item['pct_below_avg']}% below 30d avg)"
+        )
+        items_xml.append(
+            f"    <item>\n"
+            f"      <title>{title}</title>\n"
+            f"      <link>{link}</link>\n"
+            f"      <guid isPermaLink=\"true\">{link}</guid>\n"
+            f"      <description>{desc}</description>\n"
+            f"    </item>"
+        )
+
+    rss = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<rss version="2.0">\n'
+        "  <channel>\n"
+        "    <title>SiliconPulse — Top GPU, RAM &amp; SSD Deals</title>\n"
+        f"    <link>{html_escape(public_url())}</link>\n"
+        "    <description>Daily tracked GPU, RAM, and SSD price drops and all-time lows.</description>\n"
+        + "\n".join(items_xml)
+        + "\n  </channel>\n</rss>\n"
+    )
+    return Response(content=rss, media_type="application/rss+xml")
+
+
 def _page_meta(request: Request) -> PageMeta:
     """Pick the title and canonical address for the product or category in the query."""
     product = request.query_params.get("product")
@@ -164,10 +205,20 @@ def _page_meta(request: Request) -> PageMeta:
         if product.isascii() and product.isdigit() and len(product) <= 10:
             with get_conn() as conn:
                 row = conn.execute(
-                    "SELECT id, name, specs FROM products WHERE id = ?", (int(product),)
+                    "SELECT * FROM products WHERE id = ?", (int(product),)
                 ).fetchone()
-            if row:
-                return product_page(row["id"], row["name"], row["specs"])
+                if row:
+                    summary = compute_product_summary(conn, row, region="US")
+                    return product_page(
+                        row["id"],
+                        row["name"],
+                        row["specs"],
+                        image_url=summary.get("image_url") or "",
+                        brand=summary.get("brand") or "",
+                        category=summary.get("category") or "",
+                        price=summary.get("best_price"),
+                        currency=summary.get("currency") or "USD",
+                    )
         return home_page(found=False)
 
     category = request.query_params.get("category", "").upper()

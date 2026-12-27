@@ -559,11 +559,25 @@ async function loadTopDeals() {
           <span class="price-strike">${escapeHtml(fmtPrice(item.msrp, item.currency))}</span>
           <div class="deal-specs">${escapeHtml(diffText)} • on <strong>${escapeHtml(item.best_retailer || "—")}</strong></div>
         </div>
-        <a href="${escapeHtml(bestUrl)}" target="_blank" rel="noopener" class="btn btn-inverse btn-sm" onclick="event.stopPropagation()">
-          View <span class="deal-arrow">↗</span>
-        </a>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" class="btn btn-glass btn-sm copy-deal-btn" title="Copy deal summary">Copy</button>
+          <a href="${escapeHtml(bestUrl)}" target="_blank" rel="noopener" class="btn btn-inverse btn-sm" onclick="event.stopPropagation()">
+            View <span class="deal-arrow">↗</span>
+          </a>
+        </div>
       </div>
     `;
+    card.querySelector(".copy-deal-btn").addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const shareUrl = `${window.location.origin}/?product=${item.id}&region=${encodeURIComponent(state.region)}`;
+      const summary = `${item.name} — ${fmtPrice(item.best_price, item.currency)} (${diffText} on ${item.best_retailer || "Retailer"}) ${shareUrl}`;
+      try {
+        await navigator.clipboard.writeText(summary);
+        showBanner("Copied deal summary to clipboard!");
+      } catch {
+        showBanner(summary);
+      }
+    });
     grid.appendChild(card);
   });
 }

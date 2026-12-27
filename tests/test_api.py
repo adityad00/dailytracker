@@ -570,3 +570,20 @@ def test_visitor_ip_geolocation_fallback(client: TestClient, monkeypatch: pytest
     assert res.status_code == 200
     countries = {c["country"]: c["views"] for c in res.json()["top_countries"]}
     assert countries.get("DE") == 1
+
+
+def test_seo_json_ld_og_image_and_rss_feed(client: TestClient):
+    home_html = client.get("/").text
+    assert 'application/ld+json' in home_html
+    assert 'https://schema.org' in home_html
+    assert 'rel="alternate" type="application/rss+xml"' in home_html
+
+    prod_html = client.get("/?product=1").text
+    assert '"@type": "Product"' in prod_html
+    assert '"@type": "Offer"' in prod_html
+
+    rss = client.get("/deals.xml?region=IN")
+    assert rss.status_code == 200
+    assert rss.headers["content-type"].startswith("application/rss+xml")
+    assert "<rss version=\"2.0\">" in rss.text
+    assert "<item>" in rss.text

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 from html import escape
+from typing import Any, Optional
 
 SITE_NAME = "SiliconPulse"
 
@@ -45,6 +47,8 @@ class PageMeta:
     description: str
     canonical: str
     found: bool = True
+    image_url: str = ""
+    json_ld: Optional[dict[str, Any]] = None
 
 
 def public_url(path: str = "") -> str:
@@ -52,7 +56,18 @@ def public_url(path: str = "") -> str:
 
 
 def home_page(found: bool = True) -> PageMeta:
-    return PageMeta(HOME_TITLE, HOME_DESCRIPTION, public_url(), found)
+    ld = (
+        {
+            "@context": "https://schema.org",
+            "@type": "WebSite",
+            "name": SITE_NAME,
+            "url": public_url(),
+            "description": HOME_DESCRIPTION,
+        }
+        if found
+        else None
+    )
+    return PageMeta(HOME_TITLE, HOME_DESCRIPTION, public_url(), found, json_ld=ld)
 
 
 def category_page(category: str) -> PageMeta:
@@ -60,11 +75,46 @@ def category_page(category: str) -> PageMeta:
     return PageMeta(title, description, public_url(f"?category={category}"))
 
 
-def product_page(product_id: int, name: str, specs: str) -> PageMeta:
+def product_page(
+    product_id: int,
+    name: str,
+    specs: str,
+    image_url: str = "",
+    brand: str = "",
+    category: str = "",
+    price: Optional[float] = None,
+    currency: str = "USD",
+    in_stock: bool = True,
+) -> PageMeta:
+    canonical = public_url(f"?product={product_id}")
+    safe_img = image_url.strip() if image_url and image_url.strip().startswith(("http://", "https://")) else ""
+    ld: dict[str, Any] = {
+        "@context": "https://schema.org",
+        "@type": "Product",
+        "name": name,
+        "description": f"{name} ({specs})",
+        "url": canonical,
+    }
+    if brand:
+        ld["brand"] = {"@type": "Brand", "name": brand}
+    if category:
+        ld["category"] = category
+    if safe_img:
+        ld["image"] = safe_img
+    if price is not None:
+        ld["offers"] = {
+            "@type": "Offer",
+            "url": canonical,
+            "priceCurrency": currency or "USD",
+            "price": round(float(price), 2),
+            "availability": "https://schema.org/InStock" if in_stock else "https://schema.org/OutOfStock",
+        }
     return PageMeta(
         f"{name}: Price History and Deals | {SITE_NAME}",
         f"Compare {name} prices by retailer and country, with a price history chart. Specs: {specs}.",
-        public_url(f"?product={product_id}"),
+        canonical,
+        image_url=safe_img,
+        json_ld=ld,
     )
 
 
@@ -81,17 +131,40 @@ def render_page(template: str, meta: PageMeta) -> str:
     else:
         address_tags = ['<meta name="robots" content="noindex" />']
 
+    rss_href = escape(public_url("deals.xml"))
+    card_type = "summary_large_image" if meta.image_url else "summary"
+    image_tags: list[str] = []
+    if meta.image_url:
+        img_esc = escape(meta.image_url)
+        image_tags = [
+            f'<meta property="og:image" content="{img_esc}" />',
+            f'<meta name="twitter:image" content="{img_esc}" />',
+        ]
+
+    ld_tags: list[str] = []
+    if meta.json_ld:
+        raw_json = (
+            json.dumps(meta.json_ld, ensure_ascii=False)
+            .replace("<", "\\u003c")
+            .replace(">", "\\u003e")
+            .replace("&", "\\u0026")
+        )
+        ld_tags = [f'<script type="application/ld+json">{raw_json}</script>']
+
     tags = [
         f"<title>{title}</title>",
         f'<meta name="description" content="{description}" />',
         *address_tags,
+        f'<link rel="alternate" type="application/rss+xml" title="{escape(SITE_NAME)} Top Deals" href="{rss_href}" />',
         '<meta property="og:type" content="website" />',
         '<meta property="og:site_name" content="PixelBugle Deals" />',
         f'<meta property="og:title" content="{title}" />',
         f'<meta property="og:description" content="{description}" />',
-        '<meta name="twitter:card" content="summary" />',
+        *image_tags,
+        f'<meta name="twitter:card" content="{card_type}" />',
         f'<meta name="twitter:title" content="{title}" />',
         f'<meta name="twitter:description" content="{description}" />',
+        *ld_tags,
     ]
     before, _, rest = template.partition(SEO_START)
     _, _, after = rest.partition(SEO_END)
