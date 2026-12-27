@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import os
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -22,6 +24,7 @@ from app.deals import (
 from app.fetcher import run_daily_price_check
 from app.fx import get_fx_snapshot, refresh_fx_rates
 from app.security import (
+    _extract_client_ip,
     is_allowed_discord_webhook,
     is_allowed_retailer_url,
     is_valid_http_url,
@@ -172,12 +175,48 @@ def _page_meta(request: Request) -> PageMeta:
     return home_page()
 
 
+BOT_UA_MARKERS = ("bot", "crawl", "spider", "slurp", "bingpreview", "headless", "curl/", "wget/")
+
+
+def _record_page_view(request: Request) -> None:
+    """Record a privacy-preserving page view (hashed IP, bots excluded)."""
+    if request.method != "GET":
+        return
+    ua = request.headers.get("User-Agent", "").strip()
+    ua_lower = ua.lower()
+    if any(marker in ua_lower for marker in BOT_UA_MARKERS):
+        return
+
+    client_ip = _extract_client_ip(request)
+    ip_str = str(client_ip) if client_ip else "unknown"
+    visit_date = date.today().isoformat()
+    salt = os.environ.get("ADMIN_SECRET", "sp-salt")
+    visitor_hash = hashlib.sha256(f"{visit_date}:{ip_str}:{salt}".encode("utf-8")).hexdigest()[:16]
+
+    q = str(request.url.query or "").strip()
+    path_label = f"/?{q[:120]}" if q else "/"
+
+    try:
+        with get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO page_views (visit_date, path, visitor_hash, user_agent)
+                VALUES (?, ?, ?, ?)
+                """,
+                (visit_date, path_label, visitor_hash, ua[:120]),
+            )
+    except Exception:
+        pass
+
+
 @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
 def serve_index(request: Request):
     index_path = STATIC_DIR / "index.html"
     if not index_path.exists():
         return {"message": "SiliconPulse API is running. Frontend not found."}
     meta = _page_meta(request)
+    if meta.found:
+        _record_page_view(request)
     page = render_page(index_path.read_text(encoding="utf-8"), meta)
     return HTMLResponse(page, status_code=200 if meta.found else 404)
 
@@ -559,4 +598,60 @@ def get_status():
         "ssds": ssd_count,
         "listings": listing_count,
         "recent_logs": logs,
+    }
+
+
+@app.get("/api/admin/visitors", dependencies=[Depends(require_admin)])
+def get_admin_visitors():
+    today_str = date.today().isoformat()
+    week_ago_str = (date.today() - timedelta(days=6)).isoformat()
+    two_weeks_ago_str = (date.today() - timedelta(days=13)).isoformat()
+    with get_conn() as conn:
+        today_row = conn.execute(
+            "SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS uniq FROM page_views WHERE visit_date = ?",
+            (today_str,),
+        ).fetchone()
+        week_row = conn.execute(
+            "SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS uniq FROM page_views WHERE visit_date >= ?",
+            (week_ago_str,),
+        ).fetchone()
+        total_row = conn.execute(
+            "SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS uniq FROM page_views"
+        ).fetchone()
+        daily = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT visit_date AS date, COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS unique_visitors
+                FROM page_views
+                WHERE visit_date >= ?
+                GROUP BY visit_date
+                ORDER BY visit_date DESC
+                """,
+                (two_weeks_ago_str,),
+            ).fetchall()
+        ]
+        top_paths = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT path, COUNT(*) AS views
+                FROM page_views
+                WHERE visit_date >= ?
+                GROUP BY path
+                ORDER BY views DESC
+                LIMIT 10
+                """,
+                (week_ago_str,),
+            ).fetchall()
+        ]
+    return {
+        "today_views": today_row["views"],
+        "today_unique": today_row["uniq"],
+        "last_7d_views": week_row["views"],
+        "last_7d_unique": week_row["uniq"],
+        "total_views": total_row["views"],
+        "total_unique": total_row["uniq"],
+        "daily": daily,
+        "top_paths": top_paths,
     }

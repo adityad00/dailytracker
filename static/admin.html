@@ -43,6 +43,28 @@
     </section>
 
     <section class="admin-card">
+      <div class="admin-row" style="justify-content:space-between;margin-bottom:12px;">
+        <h3>Visitor Analytics</h3>
+        <button id="refreshVisitorsBtn" class="btn btn-glass btn-sm">Refresh</button>
+      </div>
+      <div class="admin-grid" style="margin-bottom:14px;">
+        <div class="metric-box"><span>Today</span><strong id="visToday">—</strong></div>
+        <div class="metric-box"><span>Last 7 Days</span><strong id="vis7d">—</strong></div>
+        <div class="metric-box"><span>All-Time</span><strong id="visTotal">—</strong></div>
+      </div>
+      <div class="admin-grid">
+        <div>
+          <h4 style="margin-bottom:8px;">Daily Visits (14d)</h4>
+          <div id="visDailyList" class="retailer-list"></div>
+        </div>
+        <div>
+          <h4 style="margin-bottom:8px;">Top Pages (7d)</h4>
+          <div id="visPathsList" class="retailer-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="admin-card">
       <h3>Add Tracked Product</h3>
       <form id="addProductForm" class="form-grid" style="margin-top:12px;">
         <div class="admin-grid">
@@ -140,7 +162,32 @@
     document.getElementById("saveSecretBtn").addEventListener("click", () => {
       sessionStorage.setItem("sp_admin_secret", secretInput.value.trim());
       showBanner("Admin secret saved in sessionStorage for this tab.");
+      loadVisitors();
     });
+
+    async function loadVisitors() {
+      if (!secretInput.value.trim()) return;
+      try {
+        const v = await adminFetch("/api/admin/visitors");
+        document.getElementById("visToday").textContent = `${v.today_views} views (${v.today_unique} unique)`;
+        document.getElementById("vis7d").textContent = `${v.last_7d_views} views (${v.last_7d_unique} unique)`;
+        document.getElementById("visTotal").textContent = `${v.total_views} views (${v.total_unique} unique)`;
+
+        const dailyEl = document.getElementById("visDailyList");
+        dailyEl.innerHTML = v.daily.length
+          ? v.daily.map((d) => `<div class="retailer-row"><span>${escapeHtml(d.date)}</span><strong>${Number(d.views)} views (${Number(d.unique_visitors)} unique)</strong></div>`).join("")
+          : `<div class="retailer-row"><span class="retailer-status">No visits recorded yet.</span></div>`;
+
+        const pathsEl = document.getElementById("visPathsList");
+        pathsEl.innerHTML = v.top_paths.length
+          ? v.top_paths.map((p) => `<div class="retailer-row"><span>${escapeHtml(p.path)}</span><strong>${Number(p.views)}</strong></div>`).join("")
+          : `<div class="retailer-row"><span class="retailer-status">No pages recorded yet.</span></div>`;
+      } catch (err) {
+        showBanner(`Visitors load failed: ${err.message}`);
+      }
+    }
+
+    document.getElementById("refreshVisitorsBtn").addEventListener("click", loadVisitors);
 
     document.getElementById("syncBtn").addEventListener("click", async () => {
       try {
@@ -245,6 +292,7 @@
 
     document.getElementById("adminRegionSelect").addEventListener("change", loadAdminCatalog);
     loadAdminCatalog();
+    loadVisitors();
   </script>
 </body>
 </html>
