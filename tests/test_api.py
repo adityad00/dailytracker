@@ -72,7 +72,7 @@ def test_product_detail_and_30d_history(client: TestClient):
     assert set(body["product"]["changes"].keys()) == {"1d", "7d", "30d", "365d"}
     assert len(body["product"]["sparkline"]) == 30
     assert len(body["history"]["dates"]) == 365
-    assert len(body["history"]["datasets"]) == 4
+    assert len(body["history"]["datasets"]) == 7
 
 
 def test_market_trend_timeframes(client: TestClient):
@@ -243,7 +243,7 @@ def test_subfilters_for_gpu_ram_ssd(client: TestClient):
 
     laptop_ram = client.get("/api/products?category=RAM&perf_tier=Laptop")
     assert laptop_ram.status_code == 200
-    assert len(laptop_ram.json()["products"]) == 3
+    assert len(laptop_ram.json()["products"]) >= 4
     desktop_ram = client.get("/api/products?category=RAM&perf_tier=Desktop")
     assert desktop_ram.status_code == 200
     assert len(desktop_ram.json()["products"]) >= 5
@@ -587,3 +587,66 @@ def test_seo_json_ld_og_image_and_rss_feed(client: TestClient):
     assert rss.headers["content-type"].startswith("application/rss+xml")
     assert "<rss version=\"2.0\">" in rss.text
     assert "<item>" in rss.text
+
+
+def test_expanded_us_in_eu_retailers_and_catalog(client: TestClient):
+    from app import database
+    from app.security import is_allowed_retailer_url
+
+    expected_stores = {
+        "US": {"Amazon", "Newegg", "Best Buy", "B&H", "Micro Center", "Walmart", "Adorama"},
+        "IN": {"Amazon.in", "MDComputers", "Vedant", "PrimeABGB", "Computech Store", "EliteHubs", "PCStudio", "Flipkart"},
+        "EU": {"Amazon DE", "Mindfactory", "Alternate", "Caseking", "Computeruniverse", "Proshop", "Galaxus"},
+    }
+
+    for region, stores in expected_stores.items():
+        res = client.get(f"/api/products?region={region}")
+        assert res.status_code == 200
+        products = res.json()["products"]
+        assert len(products) == 86
+        for p in products[:3]:
+            retailers = {r["retailer"] for r in p["retailers"]}
+            assert retailers == stores
+            assert all(is_allowed_retailer_url(r["url"]) for r in p["retailers"])
+
+    all_eu = client.get("/api/products?region=EU").json()["products"]
+    all_names = {p["name"] for p in all_eu}
+    all_brands = {p["brand"] for p in all_eu}
+    all_specs = " | ".join(p["specs"] for p in all_eu)
+
+    # Requested brands & major hardware vendors
+    for brand in ("Kingston", "Crucial", "Western Digital", "Foxin", "Samsung", "SK hynix", "Lexar", "ADATA", "Patriot", "Corsair", "G.Skill", "Seagate"):
+        assert brand in all_brands
+
+    # Multi-generation GPU coverage across NVIDIA, AMD, and Intel
+    for gpu_name in (
+        "NVIDIA GeForce RTX 5090 Founders Edition",
+        "ZOTAC GAMING GeForce RTX 5060 Ti 16GB Twin Edge",
+        "MSI GeForce RTX 3060 Ventus 2X OC",
+        "NVIDIA GeForce RTX 2060 SUPER 8GB",
+        "ASUS GeForce GTX 1660 SUPER 6GB",
+        "Sapphire PULSE AMD Radeon RX 9070 XT",
+        "ASRock AMD Radeon RX 9060 XT 16GB",
+        "Gigabyte Radeon RX 7900 XT Gaming OC",
+        "ASUS Dual Radeon RX 6600 8GB",
+        "ASRock Intel Arc B570 Challenger OC",
+        "Intel Arc A770 Limited Edition 16GB",
+        "Intel Arc A750 Limited Edition 8GB",
+        "ASRock Intel Arc A380 Challenger ITX 6GB",
+    ):
+        assert gpu_name in all_names
+
+    # Multi-generation RAM & Storage coverage
+    for token in ("DDR5", "DDR4", "DDR3", "Gen5", "Gen4", "Gen3", "SATA III", "3.5-inch Disk"):
+        assert token in all_specs
+
+    # Verify idempotent backfill when an existing DB only had the original 4 retailers per region
+    with database.get_conn() as conn:
+        conn.execute(
+            "DELETE FROM retailer_listings WHERE retailer IN ('Micro Center', 'EliteHubs', 'Flipkart', 'Galaxus')"
+        )
+    database.init_db()
+    for region, store in [("US", "Micro Center"), ("IN", "EliteHubs"), ("IN", "Flipkart"), ("EU", "Galaxus")]:
+        detail = client.get(f"/api/products/1?region={region}&days=30").json()
+        assert store in {r["retailer"] for r in detail["product"]["retailers"]}
+

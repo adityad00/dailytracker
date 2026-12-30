@@ -60,6 +60,8 @@ const RETAILER_COLORS = [
   "#10b981",
   "#a855f7",
   "#ec4899",
+  "#f97316",
+  "#84cc16",
 ];
 
 const RANGE_LABELS = {
@@ -366,7 +368,7 @@ function renderSubFilters() {
         <span class="micro-label">STORAGE TYPE</span>
         <div class="pill-group" data-subgrp="sub">
           <button class="pill ${state.subcategory === "" ? "active" : ""}" data-sub="">All</button>
-          <button class="pill ${state.subcategory === "NVMe" ? "active" : ""}" data-sub="NVMe">NVMe (Gen4/5)</button>
+          <button class="pill ${state.subcategory === "NVMe" ? "active" : ""}" data-sub="NVMe">NVMe (Gen3/4/5)</button>
           <button class="pill ${state.subcategory === "SATA" ? "active" : ""}" data-sub="SATA">SATA SSD</button>
           <button class="pill ${state.subcategory === "Disk" ? "active" : ""}" data-sub="Disk">Disk (HDD)</button>
         </div>

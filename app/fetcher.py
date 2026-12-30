@@ -66,6 +66,21 @@ def _extract_price_from_html(retailer: str, html: str) -> Optional[float]:
             "[data-selenium='pricingPrice']",
             "span[data-selenium='pricingPrice']",
         ],
+        "Micro Center": [
+            "span[itemprop='price']",
+            "meta[itemprop='price']",
+            "#pricing",
+        ],
+        "Walmart": [
+            "span[itemprop='price']",
+            "meta[itemprop='price']",
+            "[data-automation-id='product-price'] span",
+        ],
+        "Adorama": [
+            "strong.your-price",
+            "meta[itemprop='price']",
+            ".price-value",
+        ],
     }
 
     for sel in selectors_by_retailer.get(retailer, []):

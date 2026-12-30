@@ -34,19 +34,19 @@
 | `static/styles.css` | Dark (`#070709`) & Light (`#f5f5f3`) theme tokens, tactile SVG grain, pill controls, studio product media frames |
 | `static/app.js` | XSS-escaped rendering (`escapeHtml`, `safeHttpUrl`), Chart.js charts, SVG sparklines, per-browser `X-Alert-Token`, Copy Deal button, URL query sync, CSV export |
 | `admin_ips.txt` | Authorized IPv4/IPv6/CIDR allowlist for `/admin` and admin write APIs |
-| `tests/test_api.py` | `pytest` suite (**31 tests** covering API, filters, regions, FX, compare, SEO/RSS/JSON-LD, A1–A4 security, IP allowlist, and visitor analytics) |
+| `tests/test_api.py` | `pytest` suite (**32 tests** covering API, filters, regions, FX, compare, SEO/RSS/JSON-LD, A1–A4 security, IP allowlist, visitor analytics, and expanded US/IN/EU retailers/catalog) |
 
 ---
 
 ## 3. Implemented Features
-### Hardware Catalog & Filters
-- **GPUs**: Chipset filter (`NVIDIA`, `AMD`, `Intel`) + Focus filter (`Performance`, `Memory (16GB+ VRAM)`)
-- **RAM**: Form Factor (`Desktop`, `Laptop (SO-DIMM)`) + Generation (`DDR5`, `DDR4`, `DDR3`)
-- **SSDs & Disks**: Storage Type (`NVMe (Gen4/5)`, `SATA SSD`, `Disk (HDD)`)
+### Hardware Catalog & Filters (86 Products)
+- **GPUs (30)**: Chipset filter (`NVIDIA`, `AMD`, `Intel`) + Focus filter (`Performance`, `Memory (16GB+ VRAM)`) — covers **NVIDIA** (RTX 50 / RTX 40 / RTX 30 / RTX 20 / GTX 16), **AMD** (RX 9000 / RX 7000 / RX 6000), and **Intel** (Arc Battlemage B-series & Alchemist A-series)
+- **RAM (28)**: Form Factor (`Desktop`, `Laptop (SO-DIMM)`) + Generation (`DDR5`, `DDR4`, `DDR3`) — Corsair, G.Skill, Crucial, Kingston, Samsung, Foxin, ADATA/XPG, Patriot, TEAMGROUP
+- **SSDs & Disks (28)**: Storage Type (`NVMe (Gen3/4/5)`, `SATA SSD`, `Disk (HDD)`) — Samsung, Western Digital, Kingston, Crucial, Foxin, SK hynix, Lexar, Corsair, Seagate
 - **Product Images**: Real verified product photos (`VERIFIED_PRODUCT_IMAGES`) displayed in `150px` studio frames on Deal cards and `58×40px` thumbnails in the Catalog table, with automatic SVG fallback on error.
 
 ### Regions & Currencies (10 Countries + Global)
-`US` (`USD $`), `IN` (`INR ₹`), `UK` (`GBP £`), `EU` (`EUR €`), `CA` (`CAD CA$`), `AU` (`AUD A$`), `JP` (`JPY ¥`), `SG` (`SGD S$`), `AE` (`AED`), `BR` (`BRL R$`), and `GLOBAL` (compares all regions in `USD $` using live FX rates).
+`US` (`USD $` — 7 stores: Amazon, Newegg, Best Buy, B&H, Micro Center, Walmart, Adorama), `IN` (`INR ₹` — 8 stores: Amazon.in, MDComputers, Vedant, PrimeABGB, Computech Store, EliteHubs, PCStudio, Flipkart), `EU` (`EUR €` — 7 stores: Amazon DE, Mindfactory, Alternate, Caseking, Computeruniverse, Proshop, Galaxus), `UK` (`GBP £`), `CA` (`CAD CA$`), `AU` (`AUD A$`), `JP` (`JPY ¥`), `SG` (`SGD S$`), `AE` (`AED`), `BR` (`BRL R$`), and `GLOBAL` (compares all regions in `USD $` using live FX rates).
 
 ### Analytics, Comparison, Security & Admin
 - **Hero Price Index**: Live index price, `% change` badge, `Period High` / `Period Low` / `Baseline` callouts, dashed baseline, and `Today / 1W / 1M / 1Y` timeframe switcher.
